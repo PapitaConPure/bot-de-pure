@@ -32,7 +32,7 @@ const specialDates: Record<`${number}-${number}`, (today: Date) => string> = {
 	'10-05': () => '¿Feliz día de Tenshi?',
 	'10-31': () => 'Bú 👻 oOoOo 👻',
 	'12-03': (today) => `¡Hoy cumplo ${today.getUTCFullYear() - 2019} años!`,
-	'12-04': () => '¡Feliz cumple, Megumin!',
+	'12-04': () => '¡Feliz cumple, Megumin! 💥',
 	'12-25': () => '¡Feliz navidad!',
 };
 
