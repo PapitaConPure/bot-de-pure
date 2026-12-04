@@ -956,11 +956,14 @@ async function opExecuteTuber(
 			savedData: savedData as Map<string, RuntimeValue> | undefined,
 		});
 
-		tuber.inputs.forEach((variant, i) => {
-			tuber.inputs[i] = (variant as unknown as Input[]).map(
-				(input) => input.json ?? input,
-			) as unknown as TuberInputVariantDocument;
-		});
+		if (isPureScript) {
+			tuber.inputs.forEach((variant, i) => {
+				tuber.inputs[i] = (variant as unknown as Input[]).map(
+					(input) => input.json ?? input,
+				) as unknown as TuberInputVariantDocument;
+			});
+			tuber.markModified('inputs');
+		}
 
 		tuber.markModified('saved');
 		await tuber.save();
