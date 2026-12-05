@@ -24,7 +24,7 @@ import { getBotEmojiResolvable } from './emojis';
 import { levenshteinDistance, sleep } from './misc';
 import { fetchUserCache } from './usercache';
 
-const { debug } = Logger('DEBUG', 'Discord');
+const { debug } = Logger('INFO', 'Discord');
 
 export function extractUserID(data: string): string {
 	if (data.startsWith('<@') && data.endsWith('>')) {

@@ -39,7 +39,7 @@ import Logger from '@/utils/logs.js';
 import { p_pure } from '@/utils/prefixes';
 import { attemptManyTimes } from '@/utils/promises';
 
-const { debug, info, warn, error, fatal } = Logger('DEBUG', 'PV');
+const { debug, info, warn, error, fatal } = Logger('INFO', 'PV');
 
 export function makePVSessionName(name: string, emoji?: string | null) {
 	return `${emoji || '💠'}【${name}】`;
