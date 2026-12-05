@@ -20,6 +20,7 @@ const presence = {
 
 const PRESENCE_TICK_INTERVAL_RANGE = [20, 35] as const;
 
+//TODO: move to txt file with rule syntax
 const specialDates: Record<`${number}-${number}`, (today: Date) => string> = {
 	'01-01': () => '¡Feliz año nuevo! 🎉',
 	'02-14': () => '¡Feliz día de San Valentín!',
@@ -33,6 +34,7 @@ const specialDates: Record<`${number}-${number}`, (today: Date) => string> = {
 	'10-31': () => 'Bú 👻 oOoOo 👻',
 	'12-03': (today) => `¡Hoy cumplo ${today.getUTCFullYear() - 2019} años!`,
 	'12-04': () => '¡Feliz cumple, Megumin! 💥',
+	'12-24': () => '¡Feliz nochebuena!',
 	'12-25': () => '¡Feliz navidad!',
 };
 
