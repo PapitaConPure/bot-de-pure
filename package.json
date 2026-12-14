@@ -46,7 +46,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@types/bun": "latest",
-    "globals": "^17.14.0"
+    "globals": "^17.15.0"
   },
   "private": true
 }
