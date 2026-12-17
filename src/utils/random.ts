@@ -25,7 +25,7 @@ export interface WeightedDecision<TValue> {
  * console.log(result);
  */
 export function makeWeightedDecision<TValue = unknown>(
-	options: WeightedDecision<TValue>[],
+	options: readonly WeightedDecision<TValue>[],
 ): TValue {
 	if (!options.length) return undefined as TValue;
 
@@ -40,9 +40,9 @@ export function makeWeightedDecision<TValue = unknown>(
 	}
 
 	let r = Math.random() * totalWeight;
-	for (let i = 0; i < optionCount; i++) {
-		if (r < options[i].weight) return options[i].value;
-		else r -= options[i].weight;
+	for (const option of options) {
+		if (r < option.weight) return option.value;
+		r -= option.weight;
 	}
 
 	return options[optionCount - 1].value;
@@ -73,4 +73,28 @@ export function randRange(minInclusive: number, maxExclusive: number, round: boo
 	const range = maxExclusive - minInclusive;
 	const value = minInclusive + ((globalConfigs.seed + range * Math.random()) % range);
 	return round ? Math.floor(value) : value;
+}
+
+/**
+ * @description Shuffles the supplied array in place using the Fisher–Yates algorithm.
+ * @see https://en.wikipedia.org/wiki/Fisher%E2%80%93Yates_shuffle
+ * @param arr The array to shuffle.
+ */
+export function shuffle<T>(arr: T[]): void {
+	for (let i = arr.length - 1; i > 0; i--) {
+		const j = Math.floor(Math.random() * (i + 1));
+		[arr[i], arr[j]] = [arr[j], arr[i]];
+	}
+}
+
+/**
+ * @description Creates an array from the one supplied and shuffles it using the Fisher–Yates algorithm.
+ * @see https://en.wikipedia.org/wiki/Fisher%E2%80%93Yates_shuffle
+ * @param arr The array make a shuffled copy of.
+ * @returns The shuffled array.
+ */
+export function toShuffled<T>(arr: readonly T[]): T[] {
+	const newArr = [...arr];
+	shuffle(newArr);
+	return newArr;
 }
