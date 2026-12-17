@@ -1,86 +1,172 @@
 import Mongoose from 'mongoose';
+import _Int32 from 'mongoose-int32';
+import { attemptManyTimes } from '@/utils/promises';
+import { shuffle } from '@/utils/random';
 
-/** Describe la configuración de un servidor. */
-const QueueSchema = new Mongoose.Schema({
-	queueId: { type: String },
-	content: { type: [Number], default: [] },
-});
+const Int32 = _Int32.loadType(Mongoose);
+const TypeSafeInt32 = Int32 as unknown as typeof Number;
 
-export const QueueModel = Mongoose.model('Queue', QueueSchema);
+/**Defines a database-backed queue of numbers.*/
+const QueueSchema = new Mongoose.Schema(
+	{
+		/**The queue's unique ID.*/
+		queueId: {
+			type: String,
+			required: true,
+			unique: true,
+			minLength: [1, 'La ID de la cola no puede estar vacía.'],
+		},
+		/**The queue's number members.*/
+		content: {
+			type: [Number],
+			required: true,
+		},
+		/**The member traversal counter.*/
+		__count: {
+			type: TypeSafeInt32,
+			default: 0,
+		},
+	},
+	{
+		methods: {
+			regenerate(queueGenOptions?: QueueGenerationOptions): void {
+				this.__count = 0;
+				this.content = generateQueueValues(queueGenOptions);
+			},
+			getNext(): QueueItem {
+				const item = this.content[this.__count];
+				if (item == null) throw new Error('Queue is exhausted');
+				this.__count++;
+				return item;
+			},
+			tryGetNext(): { success: true; item: QueueItem } | { success: false } {
+				const item = this.content[this.__count];
+				if (item == null) return { success: false };
+
+				this.__count++;
+
+				return { success: true, item };
+			},
+		},
+		optimisticConcurrency: true,
+	},
+);
+
+const QueueModel = Mongoose.model('Queue', QueueSchema);
+
+export type QueueDocument = InstanceType<typeof QueueModel>;
 
 interface QueueQuery {
 	queueId: string;
 }
 
 interface QueueGenerationOptions {
-	length: number;
-	mapFn?: (v: number, k: number) => number;
-	sort: Sort;
+	length?: number;
+	mapFn?: (index: number) => number;
+	sort?: QueueSortFn;
 }
+
+interface QueueOptions extends QueueQuery, QueueGenerationOptions {}
 
 type QueueItem = number;
 
-type SortFn = (a: number, b: number) => number;
+type QueueSortFn = (queue: QueueItem[]) => QueueItem[];
 
-type Sort = 'NONE' | 'REVERSE' | 'ABC' | 'ABC_R' | 'VALUE' | 'VALUE_R' | 'RANDOM' | SortFn;
+const valueSort = (a: QueueItem, b: QueueItem) => a - b;
+const valueSortRev = (a: QueueItem, b: QueueItem) => b - a;
 
-/**
- * Genera una nueva Queue sin guardarla en la base de datos.
- * Es probable que prefieras usar getQueueItem antes que solamente esta función
- */
-export const generateQueue = ({
-	length = 1,
-	mapFn = (_, k) => k,
-	sort = 'NONE',
-}: QueueGenerationOptions): QueueItem[] => {
-	length = Math.max(1, length);
+/**Provides a collection of predefined queue sorting modes.*/
+export const QueueSorts = {
+	/**Does not sort the generated queue elements. All elements will be retrieved in the same order they were generated.*/
+	None: (queue) => queue,
+	/**Inverts the order in which the queue elements were initially generated.*/
+	Reverse: (queue) => queue.reverse(),
+	/**Sorts the queue elements based on lexicographic value in ascending order.*/
+	Lex: (queue) => queue.sort(),
+	/**Sorts the queue elements based on reverse lexicographic value in descending order.*/
+	LexRev: (queue) => queue.sort().reverse(),
+	/**Sorts the queue elements based on their value in ascending order.*/
+	Value: (queue) => queue.sort(valueSort),
+	/**Sorts the queue elements based on their value in descending order.*/
+	ValueRev: (queue) => queue.sort(valueSortRev),
+	/**Sorts the queue elements randomly.*/
+	Random: (queue) => {
+		shuffle(queue);
+		return queue;
+	},
+} as const satisfies Record<string, QueueSortFn>;
 
-	if (typeof mapFn !== 'function') return Array(length).fill(null);
+function generateQueueValues(queueGenOptions?: QueueGenerationOptions): QueueItem[] {
+	const {
+		length = 1,
+		mapFn = (i) => i,
+		sort = QueueSorts.None,
+	} = queueGenOptions ?? ({} as QueueGenerationOptions);
 
-	const queue = Array.from({ length }, mapFn);
+	const safeLength = Number.isFinite(length) ? Math.max(1, Math.floor(length)) : 1;
 
-	switch (sort) {
-		case 'NONE':
-			return queue;
-		case 'REVERSE':
-			return queue.reverse();
-		case 'ABC':
-			return queue.sort();
-		case 'ABC_R':
-			return queue.sort().reverse();
-		case 'VALUE':
-			return queue.sort((a, b) => a - b);
-		case 'VALUE_R':
-			return queue.sort((a, b) => b - a);
-		case 'RANDOM':
-			return queue.sort(() => Math.random() - 0.5);
-		default:
-			return typeof sort === 'function' ? queue.sort(sort) : queue;
-	}
-};
+	if (typeof mapFn !== 'function') throw new TypeError('"mapFn" must be a function.');
 
-/**@description Guarda una Queue con el Query especificado*/
-export const saveQueue = async (queueQuery) => {
-	const queue = (await QueueModel.findOne(queueQuery)) || new QueueModel(queueQuery);
-	return queue.save();
-};
+	const queue = Array.from({ length: safeLength }, (_, k) => mapFn(k));
+
+	return sort(queue);
+}
 
 /**
- * @description
- * Sustrae el primer elemento de la Queue especificada, lo devuelve y guarda los cambios en la base de datos.
- * Si la Queue no existe o está vacía, se genera una nueva basada en las opciones proporcionadas o valores de generación por defecto
+ * Generates a new queue without writing it to the database.
+ *
+ * You might want to use {@link getQueueItem} instead of directly calling this function yourself.
+ * @param options Queue definition and generation options.
+ * @returns The newly created queue's Mongoose document.
  */
-export const getQueueItem = async (
-	subtractOptions: QueueQuery & QueueGenerationOptions,
-): Promise<QueueItem> => {
-	const { queueId, ...queueGenOptions } = subtractOptions;
-	const queueQuery = { queueId };
-	const queue = (await QueueModel.findOne(queueQuery)) || new QueueModel(queueQuery);
-	if (!queue.content?.length) queue.content = generateQueue(queueGenOptions);
+export function createQueue(options: QueueOptions): QueueDocument {
+	const { queueId, ...queueGenOptions } = options;
+	return new QueueModel({
+		queueId,
+		content: generateQueueValues(queueGenOptions),
+	});
+}
 
-	const item = queue.content.shift();
-	queue.markModified('content');
+/**
+ * Writes the specified queue document to the database.
+ * @param queue The queue to save.
+ */
+export async function saveQueue(queue: QueueDocument): Promise<void> {
 	await queue.save();
+}
 
-	return item ?? 0;
-};
+/**
+ * Consumes the next item in the queue, and writes this change to the database.
+ *
+ * If the queue does not exist or is exhausted, it will be created or regenerated respectively, based on the provided queue generation values.
+ * @param options Queue definition and generation options.
+ * @returns The consumed queue item.
+ */
+export async function getQueueItem(options: QueueOptions): Promise<QueueItem> {
+	const { queueId, ...queueGenOptions } = options;
+	const queueQuery = { queueId };
+
+	return attemptManyTimes(getQueueItemInner, 3, {
+		onEachCatch(_remaining, err) {
+			if (err instanceof Mongoose.Error.VersionError) return;
+			if (err instanceof Mongoose.mongo.MongoServerError && err.code === 11000) return;
+			throw err;
+		},
+	});
+
+	async function getQueueItemInner(): Promise<QueueItem> {
+		const queue = (await QueueModel.findOne(queueQuery)) || createQueue(options);
+
+		const result = queue.tryGetNext();
+
+		let item: QueueItem;
+		if (result.success) item = result.item;
+		else {
+			queue.regenerate(queueGenOptions);
+			item = queue.getNext();
+		}
+
+		await queue.save();
+		return item;
+	}
+}
