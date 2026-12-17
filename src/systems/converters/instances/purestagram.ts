@@ -4,7 +4,7 @@ import { searchParamsToString } from '@/utils/formatting';
 import { parseSearchParams } from '@/utils/parsing';
 
 export const instagramConvertRegex =
-	/(?<st>(?:<|\|\|){0,2}) ?(?:http:\/\/|https:\/\/)(?:www\.)?instagram.com\/(?<page>p|reel|post|slide)\/(?<id>[A-Za-z]{7,12})(?:\/(?<q>\?(?:&?[a-z]{1,9}=[^&\s]{1,20})+)?)? ?(?<ed>(?:>|\|\|){0,2})/g;
+	/(?<st>(?:<|\|\|){0,2}) ?(?:http:\/\/|https:\/\/)(?:www\.)?instagram.com\/(?<page>p|reel|post|slide)\/(?<id>[A-Za-z0-9]{7,12})(?:\/(?<q>\?(?:&?[a-z]{1,9}=[^&\s]{1,20})+)?)? ?(?<ed>(?:>|\|\|){0,2})/g;
 
 export const instagramConversionServices = {
 	dd: { name: 'ddinstagram', link: 'https://ddinstagram.com' },
