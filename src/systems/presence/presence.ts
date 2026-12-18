@@ -9,7 +9,7 @@ import {
 	parsePresenceSpecialDates,
 } from './specialDates';
 
-const { debug, error } = Logger('WARN', 'Presence');
+const { error } = Logger('WARN', 'Presence');
 
 const presence = {
 	status: txtToArray(import.meta.url, './status.txt'),
