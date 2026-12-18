@@ -1153,15 +1153,15 @@ async function destroySession(
 	if (oldChannel) pvDocument.removeFromSessionsList(oldChannel.id);
 
 	const removed = await attemptManyTimes(
-		async () => {
-			await session.deleteOne().catch((err) => {
-				error(new Error(`Failed to remove session entry: #${pvSessionName}`));
-				error(err);
-			});
-			return true;
-		},
-		3,
 		{
+			task: async () => {
+				await session.deleteOne().catch((err) => {
+					error(new Error(`Failed to remove session entry: #${pvSessionName}`));
+					error(err);
+				});
+				return true;
+			},
+			attempts: 3,
 			onReattempt: (remaining) =>
 				info(`Retrying removal of session entry (${remaining} attempts left)...`),
 			getFallback: () => false,

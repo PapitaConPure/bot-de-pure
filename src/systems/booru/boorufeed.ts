@@ -51,7 +51,9 @@ async function updateBooruFeeds(feedChunk: FeedChunk): Promise<void> {
 	const startMs = Date.now();
 	debug(`Received a request to update Booru Feeds at ${new Date(startMs)}.`);
 
-	const refreshedFeedChunk = await attemptManyTimes(() => refetchFeedChunk(feedChunk), 3, {
+	const refreshedFeedChunk = await attemptManyTimes({
+		task: () => refetchFeedChunk(feedChunk),
+		attempts: 3,
 		onEachCatch: (remaining) =>
 			warn(`Failed to refresh Booru Feed chunk. ${remaining} attempts left...`),
 		getFallback: () => null,
@@ -265,7 +267,9 @@ async function processFeeds(booru: BooruClient<Gelbooru>, feedChunk: FeedChunk) 
 	debug.dir(bulkOps, { depth: null });
 
 	if (bulkOps.length)
-		await attemptManyTimes(() => FeedConfigModel.bulkWrite(bulkOps), 3, {
+		await attemptManyTimes({
+			task: () => FeedConfigModel.bulkWrite(bulkOps),
+			attempts: 3,
 			onEachCatch: (remaining, err) => {
 				warn(`Failed Booru Feed chunk bulk-write operation. ${remaining} attempts left...`);
 				warn(`Reason: ${err.message}`);
@@ -541,8 +545,13 @@ export class BooruFeed {
 		| { success: false; posts: []; newPosts: [] }
 	> {
 		try {
-			const fetched = await this.booru.search(this.#feedDoc.searchTags, {
-				limit: FEED_UPDATE_MAX_POST_COUNT,
+			const fetched = await attemptManyTimes({
+				task: async () =>
+					this.booru.search(this.#feedDoc.searchTags, {
+						limit: FEED_UPDATE_MAX_POST_COUNT,
+					}),
+				attempts: 3,
+				getFallback: () => [],
 			});
 
 			if (!fetched.length) return { success: true, posts: [], newPosts: [] };

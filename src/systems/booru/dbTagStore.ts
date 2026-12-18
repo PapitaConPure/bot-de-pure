@@ -61,19 +61,19 @@ export class MongooseTagStore implements TagStore {
 			},
 		}));
 
-		await attemptManyTimes(() => this.#model.bulkWrite(bulkOps), 4);
+		await attemptManyTimes({ task: () => this.#model.bulkWrite(bulkOps), attempts: 4 });
 	}
 
 	async setOne(tag: Tag): Promise<void> {
-		await attemptManyTimes(
-			() =>
+		await attemptManyTimes({
+			task: () =>
 				this.#model.updateOne(
 					{ name: tag.name },
 					{ $set: this.#mapper.toDocument(tag) },
 					{ upsert: true },
 				),
-			3,
-		);
+			attempts: 3,
+		});
 	}
 
 	async cleanup?(): Promise<void> {
@@ -83,6 +83,6 @@ export class MongooseTagStore implements TagStore {
 			},
 		};
 
-		await attemptManyTimes(() => this.#model.deleteMany(query), 2);
+		await attemptManyTimes({ task: () => this.#model.deleteMany(query), attempts: 2 });
 	}
 }

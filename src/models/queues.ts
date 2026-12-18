@@ -146,27 +146,27 @@ export async function getQueueItem(options: QueueOptions): Promise<QueueItem> {
 	const { queueId, ...queueGenOptions } = options;
 	const queueQuery = { queueId };
 
-	return attemptManyTimes(getQueueItemInner, 3, {
+	return attemptManyTimes({
+		task: async () => {
+			const queue = (await QueueModel.findOne(queueQuery)) || createQueue(options);
+
+			const result = queue.tryGetNext();
+
+			let item: QueueItem;
+			if (result.success) item = result.item;
+			else {
+				queue.regenerate(queueGenOptions);
+				item = queue.getNext();
+			}
+
+			await queue.save();
+			return item;
+		},
+		attempts: 3,
 		onEachCatch(_remaining, err) {
 			if (err instanceof Mongoose.Error.VersionError) return;
 			if (err instanceof Mongoose.mongo.MongoServerError && err.code === 11000) return;
 			throw err;
 		},
 	});
-
-	async function getQueueItemInner(): Promise<QueueItem> {
-		const queue = (await QueueModel.findOne(queueQuery)) || createQueue(options);
-
-		const result = queue.tryGetNext();
-
-		let item: QueueItem;
-		if (result.success) item = result.item;
-		else {
-			queue.regenerate(queueGenOptions);
-			item = queue.getNext();
-		}
-
-		await queue.save();
-		return item;
-	}
 }

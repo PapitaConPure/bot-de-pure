@@ -11,30 +11,34 @@ export function makeTimeoutRejectionPromise(ms: number = 20_000): Promise<never>
 	);
 }
 
-export async function attemptManyTimes<T>(
-	fn: () => Promise<T>,
-	times: number,
-	options: {
-		onEachCatch?: (remaining: number, err: Error) => void;
-		onReattempt?: (remaining: number) => void;
-		getFallback?: () => T;
-	} = {},
-): Promise<T> {
-	if (times < 1) throw new RangeError('Invalid repetitions.');
+interface attemptManyTimesOptions<TResult> {
+	task: () => Promise<TResult>;
+	attempts: number;
+	onEachCatch?: (remaining: number, err: Error) => void;
+	onReattempt?: (remaining: number) => void;
+	getFallback?: () => TResult;
+}
 
-	const { onEachCatch, onReattempt, getFallback } = options;
+export async function attemptManyTimes<TResult>(
+	options: attemptManyTimesOptions<TResult>,
+): Promise<TResult> {
+	let { attempts = 3 } = options;
 
-	while (times-- > 0) {
+	if (attempts < 1) throw new RangeError('Invalid repetitions.');
+
+	const { task, onEachCatch, onReattempt, getFallback } = options;
+
+	while (attempts-- > 0) {
 		try {
-			const result = await fn();
+			const result = await task();
 			return result;
 		} catch (err) {
-			onEachCatch?.(times, Error.isError(err) ? err : new Error(err));
-			if (times <= 0) {
+			onEachCatch?.(attempts, Error.isError(err) ? err : new Error(err));
+			if (attempts <= 0) {
 				if (getFallback) return getFallback();
 				throw err;
 			}
-			onReattempt?.(times);
+			onReattempt?.(attempts);
 		}
 	}
 
