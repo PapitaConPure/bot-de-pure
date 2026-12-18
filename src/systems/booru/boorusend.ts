@@ -5,7 +5,7 @@ import {
 	type TagType,
 	TagTypes,
 } from '@papitaconpure/booru-client';
-import { addMinutes, isPast } from 'date-fns';
+import { addMinutes, isPast, minutesToSeconds } from 'date-fns';
 import type {
 	ActionRow,
 	ButtonComponent,
@@ -41,9 +41,10 @@ import {
 import { getBoorutatoCustomId } from '@/responses/instances/boorutato';
 import { isNSFWChannel } from '@/utils/discord';
 import { type BotEmojiName, getBotEmoji, getBotEmojiResolvable } from '@/utils/emojis';
-import { fetchExt } from '@/utils/fetchext';
+import { type FetchErrorResult, fetchExt } from '@/utils/fetchext';
 import Logger from '@/utils/logs';
 import { shortenText } from '@/utils/misc';
+import { attemptManyTimes, DelayScaling } from '@/utils/promises';
 import { getMainBooruClient } from './booruclient';
 import type { FeedOptions } from './boorufeed';
 import type { tagMaps } from './booruprops';
@@ -258,13 +259,27 @@ export async function formatBooruPostMessage(
 			),
 		);
 	} else {
-		if (post.previewUrl != null) previewImage = await getPostAttachment(post, 'previewUrl');
+		previewImage = await getPostPreviewUrl();
 
-		container.addMediaGalleryComponents((mediaGallery) =>
-			mediaGallery.addItems((mediaGalleryItem) =>
-				mediaGalleryItem.setURL(`attachment://${previewImage?.name}`),
-			),
-		);
+		async function getPostPreviewUrl(): Promise<AttachmentBuilder | null> {
+			if (post.previewUrl == null) return null;
+
+			const attachment = await getPostAttachment(post, 'previewUrl');
+
+			if (attachment == null) {
+				warn(
+					`Preview image for post: ${post.url} was undefined.\nThe resource URL was previewUrl=${post.previewUrl}.`,
+				);
+				return null;
+			}
+
+			container.addMediaGalleryComponents((mediaGallery) =>
+				mediaGallery.addItems((mediaGalleryItem) =>
+					mediaGalleryItem.setURL(`attachment://${attachment.name}`),
+				),
+			);
+			return attachment;
+		}
 	}
 
 	//Tags
@@ -494,7 +509,6 @@ function extractSpecialTags(tags: Iterable<string>) {
 	const remainingTags = new Set<string>();
 
 	for (const tag of tags) {
-		//Set this tag as specially displayed if it's the highest resolution tag
 		const resMapping = resMappings[tag];
 		if (resMapping) {
 			if (highestResTag == null || resMapping.order > highestResTag.order)
@@ -502,7 +516,6 @@ function extractSpecialTags(tags: Iterable<string>) {
 			continue;
 		}
 
-		//Set this tag as specially displayed if it's a "1girl/1boy/1futa"-type tag
 		const sexTag = tag.match(/([1-9]\+?)(girl|boy|futa)s?/);
 		if (sexTag) {
 			sexTags.add(`${getBotEmoji(sexEmotes[sexTag[2]])}${sexTag[1]}`);
@@ -868,14 +881,26 @@ async function fetchAndSavePostAttachment(
 	postId: string,
 	url: string | URL,
 ): Promise<PostAttachmentRecord | null> {
-	const fetchRes = await fetchExt(url, {
-		type: 'buffer',
-		init: {
-			headers: {
-				'Access-Control-Allow-Origin': '*',
-				Referer: 'https://gelbooru.com/',
-			},
-		},
+	const fetchRes = await attemptManyTimes({
+		task: () =>
+			fetchExt(url, {
+				type: 'buffer',
+				init: {
+					headers: {
+						'Access-Control-Allow-Origin': '*',
+						Referer: 'https://gelbooru.com/',
+					},
+				},
+			}),
+		attempts: 3,
+		maxElapsedMs: minutesToSeconds(3),
+		baseDelayMs: 500,
+		delayScaling: DelayScaling.Exponential(2, {
+			jitterSpace: 'totalFactor',
+			jitterAmount: 0.33,
+		}),
+		shouldRetry: (result) => !result.success,
+		getFallback: () => ({ success: false }) as FetchErrorResult,
 	});
 
 	if (!fetchRes.success) return null;
