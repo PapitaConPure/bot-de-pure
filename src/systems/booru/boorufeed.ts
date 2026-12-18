@@ -1,5 +1,5 @@
 import type { BooruClient, Gelbooru, Post } from '@papitaconpure/booru-client';
-import { getUnixTime, minutesToMilliseconds } from 'date-fns';
+import { getUnixTime, minutesToMilliseconds, secondsToMilliseconds } from 'date-fns';
 import type { GuildTextBasedChannel, Snowflake } from 'discord.js';
 import { MessageFlags } from 'discord.js';
 import type { AnyBulkWriteOperation } from 'mongoose';
@@ -16,7 +16,7 @@ import { auditAction, auditError } from '@/systems/others/auditor';
 import { isNSFWChannel } from '@/utils/discord';
 import { fetchGuildMembers } from '@/utils/guildratekeeper';
 import Logger from '@/utils/logs';
-import { attemptManyTimes } from '@/utils/promises';
+import { attemptManyTimes, DelayScaling } from '@/utils/promises';
 import { getMainBooruClient } from './booruclient';
 
 const { debug, info, warn, error, fatal } = Logger('INFO', 'BooruFeed');
@@ -463,7 +463,7 @@ export interface FeedOptions {
 
 export class BooruFeed {
 	readonly booru: BooruClient<Gelbooru>;
-	readonly #feedDoc: FeedDocument;
+	readonly #feedDocument: FeedDocument;
 	readonly #omittedTagsCache: string[];
 
 	readonly channel: GuildTextBasedChannel | null;
@@ -477,45 +477,45 @@ export class BooruFeed {
 		const channel = guild?.channels.cache.get(channelId);
 
 		this.booru = booru;
-		this.#feedDoc = feed;
-		this.#omittedTagsCache = this.#feedDoc.omitRedundantTags
-			? getSimpleTagNames(this.#feedDoc.searchTags)
+		this.#feedDocument = feed;
+		this.#omittedTagsCache = this.#feedDocument.omitRedundantTags
+			? getSimpleTagNames(this.#feedDocument.searchTags)
 			: [];
 		this.channel = channel?.isTextBased() ? channel : null;
 
-		debug(`Created a BooruFeed with lastFetchedAt=${this.#feedDoc.lastFetchedAt}`);
+		debug(`Created a BooruFeed with lastFetchedAt=${this.#feedDocument.lastFetchedAt}`);
 	}
 
 	get isProcessable() {
-		return !!this.booru && !!this.channel && !!this.#feedDoc.searchTags;
+		return !!this.booru && !!this.channel && !!this.#feedDocument.searchTags;
 	}
 
 	get isRunning() {
-		return !this.#feedDoc.faults || this.#feedDoc.faults < 10;
+		return !this.#feedDocument.faults || this.#feedDocument.faults < 10;
 	}
 
 	get lastFetchedAt() {
-		return this.#feedDoc.lastFetchedAt;
+		return this.#feedDocument.lastFetchedAt;
 	}
 
 	get faults() {
-		return this.#feedDoc.faults;
+		return this.#feedDocument.faults;
 	}
 
 	get maxGeneralTags() {
-		return this.#feedDoc.maxGeneralTags;
+		return this.#feedDocument.maxGeneralTags;
 	}
 
 	get maxArtistTags() {
-		return this.#feedDoc.maxArtistTags;
+		return this.#feedDocument.maxArtistTags;
 	}
 
 	get maxCharacterTags() {
-		return this.#feedDoc.maxCharacterTags;
+		return this.#feedDocument.maxCharacterTags;
 	}
 
 	get maxCopyrightTags() {
-		return this.#feedDoc.maxCopyrightTags;
+		return this.#feedDocument.maxCopyrightTags;
 	}
 
 	get omittedTags() {
@@ -524,15 +524,15 @@ export class BooruFeed {
 	}
 
 	get icon() {
-		return this.#feedDoc.icon;
+		return this.#feedDocument.icon;
 	}
 
 	get title() {
-		return this.#feedDoc.title;
+		return this.#feedDocument.title;
 	}
 
 	get subtitle() {
-		return this.#feedDoc.subtitle;
+		return this.#feedDocument.subtitle;
 	}
 
 	get allowNSFW() {
@@ -544,31 +544,38 @@ export class BooruFeed {
 		| { success: true; posts: Post[]; newPosts: Post[] }
 		| { success: false; posts: []; newPosts: [] }
 	> {
+		const searchTags = this.#feedDocument.searchTags;
 		try {
 			const fetched = await attemptManyTimes({
-				task: async () =>
-					this.booru.search(this.#feedDoc.searchTags, {
-						limit: FEED_UPDATE_MAX_POST_COUNT,
-					}),
+				task: () => this.booru.search(searchTags, { limit: FEED_UPDATE_MAX_POST_COUNT }),
 				attempts: 3,
-				getFallback: () => [],
+				maxElapsedMs: minutesToMilliseconds(10),
+				baseDelayMs: secondsToMilliseconds(1),
+				delayScaling: DelayScaling.Exponential(2, {
+					jitterSpace: 'totalFactor',
+					jitterAmount: 0.5,
+				}),
+				onEachCatch(remaining, err) {
+					debug(`Failed to fetch posts from booru. ${remaining} attempts left...`);
+					debug(`Error was: ${err}`);
+				},
 			});
 
 			if (!fetched.length) return { success: true, posts: [], newPosts: [] };
 
 			fetched.reverse();
-			const lastFetchedAt = new Date(this.#feedDoc.lastFetchedAt);
+			const lastFetchedAt = new Date(this.#feedDocument.lastFetchedAt);
 			const firstPost = fetched[0];
 			const lastPost = fetched[fetched.length - 1];
 			const mostRecentPost = firstPost.createdAt > lastPost.createdAt ? firstPost : lastPost;
-			this.#feedDoc.lastFetchedAt = mostRecentPost.createdAt;
+			this.#feedDocument.lastFetchedAt = mostRecentPost.createdAt;
 
 			debug.dir({
 				lastFetchedAt,
 				firstPostCreatedAt: firstPost.createdAt,
 				lastPostCreatedAt: lastPost.createdAt,
 				mostRecentPostCreatedAt: mostRecentPost.createdAt,
-				thisLastFetchedAt: this.#feedDoc.lastFetchedAt,
+				thisLastFetchedAt: this.#feedDocument.lastFetchedAt,
 			});
 
 			const newPosts = fetched.filter((post) => post.createdAt > lastFetchedAt);
@@ -578,8 +585,8 @@ export class BooruFeed {
 			warn('A problem occurred while fetching search results of a Feed.');
 			debug({
 				guildName: this.channel?.guild?.name,
-				channelId: this.#feedDoc.channelId,
-				feedTags: this.#feedDoc.searchTags,
+				channelId: this.#feedDocument.channelId,
+				feedTags: this.#feedDocument.searchTags,
 			});
 			error(err);
 
@@ -591,7 +598,7 @@ export class BooruFeed {
 		const channel = this.channel;
 		const guild = channel?.guild;
 
-		if (this.#feedDoc.faults >= 10) return undefined;
+		if (this.#feedDocument.faults >= 10) return undefined;
 
 		auditAction(
 			'Comprobando eliminación de un Feed no disponible',
@@ -600,26 +607,26 @@ export class BooruFeed {
 			{ name: 'Reintentos', value: `${this.faults + 1} / 10`, inline: true },
 		);
 
-		this.#feedDoc.faults++;
+		this.#feedDocument.faults++;
 
 		return {
 			updateOne: {
-				filter: { channelId: this.#feedDoc.channelId },
-				update: { $set: { faults: this.#feedDoc.faults } },
+				filter: { channelId: this.#feedDocument.channelId },
+				update: { $set: { faults: this.#feedDocument.faults } },
 			},
 		};
 	}
 
 	reduceFaults(): AnyBulkWriteOperation<FeedSchemaType> {
-		this.#feedDoc.faults = Math.max(0, this.#feedDoc.faults - 2);
+		this.#feedDocument.faults = Math.max(0, this.#feedDocument.faults - 2);
 
 		return {
 			updateOne: {
-				filter: { channelId: this.#feedDoc.channelId },
+				filter: { channelId: this.#feedDocument.channelId },
 				update: {
 					$set: {
-						faults: this.#feedDoc.faults,
-						lastFetchedAt: this.#feedDoc.lastFetchedAt,
+						faults: this.#feedDocument.faults,
+						lastFetchedAt: this.#feedDocument.lastFetchedAt,
 					},
 				},
 			},
