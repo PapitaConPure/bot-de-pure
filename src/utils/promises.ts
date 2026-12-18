@@ -1,3 +1,4 @@
+import type { ValuesOf } from 'types';
 import { clamp, sleep } from './misc';
 import { randRange } from './random';
 
@@ -24,10 +25,25 @@ interface ExponentialDelayScalingData {
 	jitter?: DelayJitterDefinition;
 }
 
-interface DelayJitterDefinition {
-	jitterAmount: number;
-	jitterSpace: 'incrementFactor' | 'totalFactor' | 'incrementPercent' | 'totalPercent' | 'ms';
+type JitterSpace =
+	| 'incrementFactor'
+	| 'totalFactor'
+	| 'incrementPercent'
+	| 'totalPercent'
+	| 'ms'
+	| 'full';
+interface BaseDelayJitterDefinition<TSpace extends JitterSpace> {
+	jitterSpace: TSpace;
 }
+
+interface RelativeDelayJitterDefinition
+	extends BaseDelayJitterDefinition<Exclude<JitterSpace, 'full'>> {
+	jitterAmount: number;
+}
+
+interface FullDelayJitterDefinition extends BaseDelayJitterDefinition<'full'> {}
+
+type DelayJitterDefinition = RelativeDelayJitterDefinition | FullDelayJitterDefinition;
 
 interface BaseDelayScalingDefinition<T extends string> {
 	type: T;
@@ -45,14 +61,34 @@ interface CustomDelayScalingDefinition extends BaseDelayScalingDefinition<'Custo
 	argument: (previousMs: number, attempt: number) => number;
 }
 
-type DelayScalingDefinition =
-	| LinearDelayScalingDefinition
-	| ExponentialDelayScalingDefinition
-	| CustomDelayScalingDefinition;
+export const DelayScaling = {
+	Linear: (step: number, jitter?: DelayJitterDefinition): LinearDelayScalingDefinition => ({
+		type: 'Linear',
+		step,
+		jitter,
+	}),
+
+	Exponential: (
+		factor: number,
+		jitter?: DelayJitterDefinition,
+	): ExponentialDelayScalingDefinition => ({
+		type: 'Exponential',
+		factor,
+		jitter,
+	}),
+
+	Custom: (argument: CustomDelayScalingDefinition['argument']): CustomDelayScalingDefinition => ({
+		type: 'Custom',
+		argument,
+	}),
+} as const;
+
+type DelayScalingDefinition = ReturnType<ValuesOf<typeof DelayScaling>>;
 
 interface attemptManyTimesOptions<TResult> {
 	task: () => Promise<TResult>;
 	attempts: number;
+	maxElapsedMs?: number;
 	baseDelayMs?: number;
 	maxDelayMs?: number;
 	delayScaling?: DelayScalingDefinition;
@@ -68,6 +104,7 @@ export async function attemptManyTimes<TResult>(
 	const {
 		task,
 		attempts: maxAttempts = 3,
+		maxElapsedMs = Number.MAX_VALUE,
 		baseDelayMs = 0,
 		maxDelayMs = Number.MAX_VALUE,
 		delayScaling,
@@ -79,9 +116,15 @@ export async function attemptManyTimes<TResult>(
 
 	if (maxAttempts < 1) throw new RangeError('Max attempt count must be at least 1.');
 
+	const startTime = performance.now();
+	const deadline = startTime + maxElapsedMs;
+
 	let previousMs = 0;
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 		const remainingAttempts = maxAttempts - attempt;
+
+		if (attempt > 1 && getRemainingTime() <= 0)
+			return getFallbackOrThrow(new Error('Operation timed out'));
 
 		let result: TResult;
 		try {
@@ -114,7 +157,7 @@ export async function attemptManyTimes<TResult>(
 				delayScaling,
 			);
 			const jitteredDelayMs = calculateJitter(rawDelayMs, previousMs, delayScaling);
-			const delayMs = clamp(jitteredDelayMs, 0, maxDelayMs);
+			const delayMs = clamp(jitteredDelayMs, 0, Math.min(maxDelayMs, getRemainingTime()));
 
 			if (delayMs > 0) await sleep(delayMs);
 			previousMs = rawDelayMs;
@@ -122,6 +165,10 @@ export async function attemptManyTimes<TResult>(
 	}
 
 	return undefined as never;
+
+	function getRemainingTime(): number {
+		return Math.max(0, deadline - performance.now());
+	}
 
 	function getFallbackOrThrow(err: Error): TResult | Promise<TResult> {
 		if (getFallback) return getFallback();
@@ -169,6 +216,8 @@ function calculateJitter(
 	}
 
 	if (!jitter) return delayMs;
+
+	if (jitter.jitterSpace === 'full') return randRange(0, delayMs);
 
 	const variation = randRange(-1, 1);
 	let jitterArgument: number;
