@@ -56,6 +56,7 @@ interface attemptManyTimesOptions<TResult> {
 	baseDelayMs?: number;
 	maxDelayMs?: number;
 	delayScaling?: DelayScalingDefinition;
+	shouldRetry?: (result: TResult) => boolean;
 	onEachCatch?: (remaining: number, err: Error) => void;
 	onReattempt?: (remaining: number) => void;
 	getFallback?: () => TResult | Promise<TResult>;
@@ -70,6 +71,7 @@ export async function attemptManyTimes<TResult>(
 		baseDelayMs = 0,
 		maxDelayMs = Number.MAX_VALUE,
 		delayScaling,
+		shouldRetry,
 		onEachCatch,
 		onReattempt,
 		getFallback,
@@ -79,19 +81,30 @@ export async function attemptManyTimes<TResult>(
 
 	let previousMs = 0;
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-		try {
-			const result = await task();
-			return result;
-		} catch (err) {
-			const remainingAttempts = maxAttempts - attempt;
+		const remainingAttempts = maxAttempts - attempt;
 
+		let result: TResult;
+		try {
+			result = await task();
+		} catch (err) {
 			onEachCatch?.(remainingAttempts, Error.isError(err) ? err : new Error(`${err}`));
 
-			if (remainingAttempts <= 0) {
-				if (getFallback) return getFallback();
-				throw err;
-			}
+			if (remainingAttempts <= 0) return getFallbackOrThrow(err);
 
+			await beginReattempt();
+			continue;
+		}
+
+		if (!shouldRetry?.(result)) return result;
+
+		if (remainingAttempts <= 0)
+			return getFallbackOrThrow(
+				new Error('The task concluded successfully, but produced an unwanted result.'),
+			);
+
+		await beginReattempt();
+
+		async function beginReattempt(): Promise<void> {
 			onReattempt?.(remainingAttempts);
 
 			const rawDelayMs = calculateNextAttemptDelay(
@@ -100,18 +113,20 @@ export async function attemptManyTimes<TResult>(
 				attempt,
 				delayScaling,
 			);
-			const delayMs = clamp(
-				calculateJitter(rawDelayMs, previousMs, delayScaling),
-				0,
-				maxDelayMs,
-			);
+			const jitteredDelayMs = calculateJitter(rawDelayMs, previousMs, delayScaling);
+			const delayMs = clamp(jitteredDelayMs, 0, maxDelayMs);
 
-			await sleep(delayMs);
+			if (delayMs > 0) await sleep(delayMs);
 			previousMs = rawDelayMs;
 		}
 	}
 
 	return undefined as never;
+
+	function getFallbackOrThrow(err: Error): TResult | Promise<TResult> {
+		if (getFallback) return getFallback();
+		throw err;
+	}
 }
 
 function calculateNextAttemptDelay(
