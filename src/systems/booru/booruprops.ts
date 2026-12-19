@@ -16,6 +16,8 @@ nsfwTags
 	.set(true, '-lolicon -loli -shotacon -shota -bestiality')
 	.set(false, '-breast_grab -revealing_clothes -no_bra -no_panties');
 
+export const aiTags = ['ai-generated', 'ai-assisted'];
+
 const tmGeneral: TagMap = new Map()
 	//General
 	.set('gif', 'animated')

@@ -48,7 +48,7 @@ import { attemptManyTimes, DelayScaling } from '@/utils/promises';
 import { getMainBooruClient } from './booruclient';
 import type { FeedOptions } from './boorufeed';
 import type { tagMaps } from './booruprops';
-import { getBaseTags, getSearchTags } from './booruprops';
+import { aiTags, getBaseTags, getSearchTags } from './booruprops';
 import { type BooruSourceStyle, BooruSourceStylesList } from './boorusources';
 
 const { debug, info, warn, error } = Logger('WARN', 'BooruSend');
@@ -99,12 +99,6 @@ const sexEmotes = {
 
 const ignoredTagsIfSexCount = new Set<string>(['multiple_girls', 'multiple_boys', 'multiple_futa']);
 
-interface SpecialTagGroup {
-	source: Tag[];
-	max: number;
-	output: string[];
-}
-
 /**
  * Generates a {@linkcode ContainerBuilder} based on a {@linkcode Post} from a {@linkcode Booru}.
  * @param booru Booru instance.
@@ -118,52 +112,36 @@ export async function formatBooruPostMessage(
 ): Promise<{ container: ContainerBuilder; attachment: AttachmentBuilder | null }> {
 	info('Se recibió una solicitud de formato de mensaje con Post de Booru');
 
-	const { allowNSFW = false, disableLinks = false, disableActions = false, componentKey } = data;
+	const {
+		componentKey,
+		allowNSFW = false,
+		disableLinks = false,
+		disableActions = false,
+		title,
+		subtitle,
+		isNotFeed,
+		manageableBy,
+		maxGeneralTags: configuredMaxGeneralTags,
+		maxArtistTags: configuredMaxArtistTags,
+		maxCharacterTags: configuredMaxCharacterTags,
+		maxCopyrightTags: configuredMaxCopyrightTags,
+		omittedTags,
+	} = data;
 
-	const componentKeyString = componentKey ? `${componentKey}` : '';
+	debug('Determining original source button and container style from Post source...');
 
-	let containerColor = noSource.color;
+	const { sourceButton, containerColor } = getSourceButtonAndColor(post, {
+		disableLinks,
+		componentKey,
+	});
+
 	const buttonRow = new ActionRowBuilder<ButtonBuilder>();
 
-	//Booru Post button
-	buttonRow.addComponents(
-		new ButtonBuilder()
-			.setEmoji(getBotEmojiResolvable('gelbooruColor'))
-			.setStyle(ButtonStyle.Link)
-			.setURL(`https://gelbooru.com/index.php?page=post&s=view&id=${post.id}`)
-			.setDisabled(disableLinks ?? false),
-	);
+	debug('Adding Post source buttons to row...');
+	buttonRow.addComponents(makeBooruButton(post, { disabled: disableLinks }));
+	if (sourceButton) buttonRow.addComponents(sourceButton);
 
-	//Apply source style and button
-	debug('Se está por decidir el estilo del Embed del mensaje');
-	if (post.source) {
-		debug('El Post tiene fuentes. Se buscarán enlaces');
-		debug('sources =', post.sources);
-
-		const sourceUrl = post.findFirstUrlSource();
-		debug('sourceUrl =', sourceUrl);
-
-		if (sourceUrl) {
-			debug(
-				'El Post tiene enlaces como fuentes. Se aplicará un botón de enlace a fuente y el estilo de la fuente primaria',
-			);
-			const result = getSourceButtonAndColor(sourceUrl);
-			buttonRow.addComponents(result.sourceButton);
-			containerColor = result.containerColor;
-		} else {
-			debug('El Post no tiene enlaces como fuentes. Se aplicará un botón de texto plano');
-			buttonRow.addComponents(
-				new ButtonBuilder()
-					.setCustomId(`!feed_plainText_${componentKeyString}`)
-					.setStyle(ButtonStyle.Secondary)
-					.setLabel(shortenText(post.source, 72))
-					.setDisabled(true),
-			);
-		}
-	}
-
-	//Filter tags with special styling
-	debug('A punto de procesar tags especiales');
+	debug('Processing contribution/request tags...');
 	let hasTagMe = false;
 	let hasRequestTags = false;
 	const processedPostTags = post.tags.filter((t) => {
@@ -174,94 +152,58 @@ export async function formatBooruPostMessage(
 
 		if (t.endsWith('_request')) {
 			//"commentary_request" tends to come from Danbooru, and artist context is ignored on Gelbooru
-			hasRequestTags = t !== 'commentary_request';
+			hasRequestTags ||= t !== 'commentary_request';
 			return false;
 		}
 
 		return true;
 	});
 
-	debug('omittedTags =', data.omittedTags);
+	debug('omittedTags =', omittedTags);
 	debug('hasTagMe =', hasTagMe);
 	debug('hasRequestTags =', hasRequestTags);
 	debug('processedPostTags =', processedPostTags);
 
-	debug('Aplicando botones adicionales...');
+	debug('Adding additional buttons to row...');
 
-	//Tags button
-	buttonRow.addComponents(
-		new ButtonBuilder()
-			.setEmoji(getBotEmojiResolvable('tagWhite'))
-			.setStyle(ButtonStyle.Primary)
-			.setCustomId(
-				getBoorutatoCustomId(
-					'showFeedImageTags',
-					(data.isNotFeed ?? false) ? 'NaF' : '',
-					componentKeyString,
-				),
-			)
-			.setDisabled(!!disableActions),
-	);
+	buttonRow.addComponents(makeTagsButton({ disabled: disableActions, componentKey, isNotFeed }));
 
-	//Contribution button
 	if (hasTagMe || hasRequestTags)
-		buttonRow.addComponents(
-			new ButtonBuilder()
-				.setEmoji(getBotEmojiResolvable('handshakeWhite'))
-				.setStyle(ButtonStyle.Success)
-				.setCustomId(getBoorutatoCustomId('contribute', componentKeyString))
-				.setDisabled(!!disableActions),
-		);
+		buttonRow.addComponents(makeContributionButton({ disabled: disableActions, componentKey }));
 
-	//Deletion button
 	buttonRow.addComponents(
-		new ButtonBuilder()
-			.setEmoji(getBotEmojiResolvable('xmarkWhite'))
-			.setStyle(ButtonStyle.Danger)
-			.setCustomId(
-				getBoorutatoCustomId(
-					'deletePost',
-					data.manageableBy ?? '',
-					(data.isNotFeed ?? false) ? 'NaF' : '',
-					componentKeyString,
-				),
-			)
-			.setDisabled(!!disableActions),
+		makeDeleteButton({ disabled: disableActions, componentKey, isNotFeed, manageableBy }),
 	);
 
-	//Prepare final container
-	info('Se comenzará a preparar el contenedor final del Post');
+	info('Setting up final Post container with accent color, title and subtitle...');
 	const container = new ContainerBuilder().setAccentColor(containerColor);
 
-	//Subtitle (doesn't add separator)
-	if (data.subtitle)
+	if (subtitle)
 		container.addTextDisplayComponents((textDisplay) =>
-			textDisplay.setContent(`-# ${data.subtitle}`),
+			textDisplay.setContent(`-# ${subtitle}`),
 		);
 
-	//Title (only add separator if there's a title)
-	if (data.title)
+	//Only add separator if there's a title
+	if (title)
 		container
-			.addTextDisplayComponents((textDisplay) => textDisplay.setContent(`## ${data.title}`))
+			.addTextDisplayComponents((textDisplay) => textDisplay.setContent(`## ${title}`))
 			.addSeparatorComponents((separator) => separator.setDivider(true));
 
-	//Previsualización
-	debug('Comprobando bloqueo de contenido explícito de Post según el canal del mensaje');
+	debug(
+		'Checking explicit content block based on the channel where the Post message will be sent...',
+	);
 	const shouldBlock =
 		(post.rating === 'explicit' || post.rating === 'questionable') && !allowNSFW;
 
 	let previewImage: AttachmentBuilder | null = null;
 
-	if (shouldBlock) {
-		container.addMediaGalleryComponents((mediaGallery) =>
-			mediaGallery.addItems((mediaGalleryItem) =>
-				mediaGalleryItem.setURL('https://files.catbox.moe/m5gvo4.jpg'),
-			),
-		);
-	} else {
-		previewImage = await getPostPreviewUrl();
+	if (shouldBlock) addMediaGallery('https://files.catbox.moe/m5gvo4.jpg');
+	else {
+		const attachment = await getPostPreviewAttachment();
+		if (attachment != null) addMediaGallery(`attachment://${attachment.name}`);
+		previewImage = attachment;
 
-		async function getPostPreviewUrl(): Promise<AttachmentBuilder | null> {
+		async function getPostPreviewAttachment(): Promise<AttachmentBuilder | null> {
 			if (post.previewUrl == null) return null;
 
 			const attachment = await getPostAttachment(post, 'previewUrl');
@@ -273,223 +215,58 @@ export async function formatBooruPostMessage(
 				return null;
 			}
 
-			container.addMediaGalleryComponents((mediaGallery) =>
-				mediaGallery.addItems((mediaGalleryItem) =>
-					mediaGalleryItem.setURL(`attachment://${attachment.name}`),
-				),
-			);
 			return attachment;
 		}
 	}
 
-	//Tags
-	debug('A punto de intentar procesar las tags del Post');
-	const maxTags = data.maxGeneralTags ?? defaultMaxGeneralTags;
-	const actualTotalTags = processedPostTags.length;
-	try {
-		let thumbnailUrl: string | undefined;
-		debug('Obteniendo información adicional de tags...');
-		const postTags = (await booru.fetchPostTags(post)).filter(
-			(t) => !data.omittedTags?.includes(t.name),
+	function addMediaGallery(...urls: string[]) {
+		container.addMediaGalleryComponents((mediaGallery) =>
+			mediaGallery.addItems(
+				urls.map((url) => (mediaGalleryItem) => mediaGalleryItem.setURL(url)),
+			),
+		);
+	}
+
+	debug('Processing Post tags to display...');
+	const maxTags = configuredMaxGeneralTags ?? defaultMaxGeneralTags;
+
+	const { thumbnailUrl, generalTagsContent, specialTagsContent } = await getPostTagDisplayData(
+		booru,
+		post,
+		processedPostTags,
+		{
+			maxGeneralTags: configuredMaxGeneralTags ?? undefined,
+			maxArtistTags: configuredMaxArtistTags ?? undefined,
+			maxCharacterTags: configuredMaxCharacterTags ?? undefined,
+			maxCopyrightTags: configuredMaxCopyrightTags ?? undefined,
+			omittedTags: omittedTags ?? undefined,
+		},
+	);
+
+	if (specialTagsContent)
+		container.addTextDisplayComponents((textDisplay) =>
+			textDisplay.setContent(specialTagsContent),
 		);
 
-		//Advertencia de IA
-		debug('Determining Container thumbnail...');
-		const aiGeneratedTagIndex = postTags.findIndex((t) =>
-			['ai-generated', 'ai-assisted'].includes(t.name),
-		);
-		if (aiGeneratedTagIndex >= 0) {
-			postTags.splice(aiGeneratedTagIndex, 1);
-			thumbnailUrl = 'https://i.imgur.com/1Q41hhC.png';
-		}
-
-		debug('Distributing tags into categories...');
-		const specialTagTypes: TagType[] = [
-			TagTypes.ARTIST,
-			TagTypes.CHARACTER,
-			TagTypes.COPYRIGHT,
-		];
-
-		const postArtistTags: string[] = [];
-		const postCharacterTags: string[] = [];
-		const postCopyrightTags: string[] = [];
-		const postOtherTags: string[] = [];
-
-		const specialTagGroups = new Map<TagType, SpecialTagGroup>([
-			[
-				TagTypes.ARTIST,
-				{
-					source: [],
-					max: data.maxArtistTags ?? defaultMaxSpecialTags,
-					output: postArtistTags,
-				},
-			],
-			[
-				TagTypes.CHARACTER,
-				{
-					source: [],
-					max: data.maxCharacterTags ?? defaultMaxSpecialTags,
-					output: postCharacterTags,
-				},
-			],
-			[
-				TagTypes.COPYRIGHT,
-				{
-					source: [],
-					max: data.maxCopyrightTags ?? defaultMaxSpecialTags,
-					output: postCopyrightTags,
-				},
-			],
-		]);
-
-		postTags.forEach((tag) => {
-			const specialTagGroup = specialTagGroups.get(tag.type);
-			if (specialTagGroup) specialTagGroup.source.push(tag);
-			else postOtherTags.push(tag.name);
-		});
-
-		//Cap special tags uniformly (bound to type and total maximum)
-		for (
-			let round = 0, totalSpecialTags = 0;
-			totalSpecialTags < maxAllowedTotalSpecialTags;
-			round++
-		) {
-			let added = false;
-
-			for (const specialTagType of specialTagTypes) {
-				const specialTagGroup = specialTagGroups.get(specialTagType) as SpecialTagGroup;
-
-				if (
-					round < specialTagGroup.source.length
-					&& specialTagGroup.output.length < specialTagGroup.max
-				) {
-					specialTagGroup.output.push(specialTagGroup.source[round].name);
-					totalSpecialTags++;
-					added = true;
-
-					if (totalSpecialTags >= maxAllowedTotalSpecialTags) break;
-				}
-			}
-
-			if (!added) break;
-		}
-
-		const { highestResTag, sexTags, remainingTags } = extractSpecialTags(postOtherTags);
-
-		if (sexTags.size)
-			for (const ignoredTagIfSexCount of ignoredTagsIfSexCount)
-				remainingTags.delete(ignoredTagIfSexCount);
-
-		debug('- - - - - - - - - - - - - - - - - -');
-		debug('artistTags =', postArtistTags);
-		debug('characterTags =', postCharacterTags);
-		debug('copyrightTags =', postCopyrightTags);
-		debug('generalTags =', postOtherTags);
-		debug('- - - - - - - - - - - - - - - - - -');
-		debug('highestResTag =', highestResTag);
-		debug('sexTags =', sexTags);
-		debug('remainingTags =', remainingTags);
-		debug('- - - - - - - - - - - - - - - - - -');
-
-		const specialTags = [
-			...sexTags,
-			...(highestResTag ? [getBotEmoji(highestResTag.emote)] : []),
-		];
-		const allDisplayedTags = [...specialTags, ...[...remainingTags].map(formatTagName)].slice(
-			0,
-			maxTags,
-		);
-		const displayedTagsCount = allDisplayedTags.length;
-		const generalTagsTitle = `${getBotEmoji('tagAccent')} (${displayedTagsCount}/${actualTotalTags})`;
-		const generalTagsContent = allDisplayedTags.join(' ').trim();
-		const postGeneralTags = shortenText(`-# ${generalTagsTitle} ${generalTagsContent}`, 1020);
-
-		const getCategoryFieldString = (fieldName: string, specialTagGroup: SpecialTagGroup) => {
-			if (!specialTagGroup.output.length) return;
-
-			const content = formatTagNameList(specialTagGroup.output, ' ');
-			if (!content.length) return;
-
-			const partialCount = specialTagGroup.output.length;
-			const totalCount = specialTagGroup.source.length;
-
-			const infoSuffix = partialCount < totalCount ? ` (${partialCount}/${totalCount})` : '';
-
-			return `${fieldName.trim()}${infoSuffix} ${shortenText(content.trim(), 320)}`;
-		};
-
-		if (postArtistTags.length + postCharacterTags.length + postCopyrightTags.length > 0) {
-			debug('About to compose tags into container...');
-			container.addTextDisplayComponents((textDisplay) =>
-				textDisplay.setContent(
-					[
-						maxTags > 0 ? '###' : '',
-						getCategoryFieldString(
-							getBotEmoji('artistTagAccent'),
-							specialTagGroups.get(TagTypes.ARTIST) as SpecialTagGroup,
-						),
-						getCategoryFieldString(
-							getBotEmoji('characterTagAccent'),
-							specialTagGroups.get(TagTypes.CHARACTER) as SpecialTagGroup,
-						),
-						getCategoryFieldString(
-							getBotEmoji('copyrightTagAccent'),
-							specialTagGroups.get(TagTypes.COPYRIGHT) as SpecialTagGroup,
-						),
-					]
-						.join(' ')
-						.trim(),
-				),
+	if (generalTagsContent) {
+		if (thumbnailUrl) {
+			debug('About to add a section to display general tags...');
+			container.addSectionComponents((section) =>
+				section
+					.addTextDisplayComponents((textDisplay) =>
+						textDisplay.setContent(generalTagsContent),
+					)
+					.setThumbnailAccessory((accessory) => accessory.setURL(thumbnailUrl)),
 			);
-		} else debug('No special tags detected. Categorization omitted.');
-
-		debug('Checking if a component for general tags should be added.');
-		debug('displayedTagsCount =', displayedTagsCount);
-		if (displayedTagsCount > 0) {
-			if (thumbnailUrl) {
-				debug('About to add a section to display general tags...');
-				container.addSectionComponents((section) =>
-					section
-						.addTextDisplayComponents((textDisplay) =>
-							textDisplay.setContent(postGeneralTags),
-						)
-						.setThumbnailAccessory((accessory) => accessory.setURL(thumbnailUrl)),
-				);
-			} else {
-				debug('About to add text to display general tags...');
-				container.addTextDisplayComponents((textDisplay) =>
-					textDisplay.setContent(postGeneralTags),
-				);
-			}
-		}
-	} catch (err) {
-		error(
-			err,
-			'Ocurrió un problema al procesar y formatear las tags de un Post de Booru para un mensaje.',
-		);
-		info('Intentando formatear tags con método alternativo sin categorización.');
-
-		const postTags = processedPostTags;
-		const displayedTags = postTags.slice(0, maxTags);
-		const displayedTagsCount = displayedTags.length;
-
-		debug('Comprobando si se debe insertar un campo de tags.');
-		debug('displayedTagsCount =', displayedTagsCount);
-		if (displayedTagsCount > 0) {
-			debug('A punto de insertar un campo de tags');
-			const generalTagsTitle = `${getBotEmoji('tagAccent')} (${displayedTagsCount}/${actualTotalTags})`;
-			const generalTagsContent = `${formatTagNameList(displayedTags, ' ')}`.trim();
-			const postGeneralTags = shortenText(
-				`-# ${generalTagsTitle} ${generalTagsContent}`,
-				1020,
-			);
+		} else {
+			debug('About to add text to display general tags...');
 			container.addTextDisplayComponents((textDisplay) =>
-				textDisplay.setContent(postGeneralTags),
+				textDisplay.setContent(generalTagsContent),
 			);
 		}
 	}
 
-	info('Adding buttons.');
+	info('Adding button row to main container...');
 	container
 		.addSeparatorComponents((separator) =>
 			separator
@@ -501,6 +278,180 @@ export async function formatBooruPostMessage(
 	info('Finished formatting container for Booru Post.');
 
 	return { container, attachment: previewImage };
+}
+
+interface SpecialTagGroup {
+	source: Tag[];
+	max: number;
+	output: string[];
+}
+
+interface PostTagDisplayData {
+	thumbnailUrl?: string;
+	specialTagsContent?: string;
+	generalTagsContent?: string;
+}
+
+interface PostTagDisplayOptions {
+	maxGeneralTags?: number;
+	maxArtistTags?: number;
+	maxCharacterTags?: number;
+	maxCopyrightTags?: number;
+	omittedTags?: string[];
+}
+
+async function getPostTagDisplayData(
+	booru: BooruClient,
+	post: Post,
+	processedPostTags: string[],
+	options: PostTagDisplayOptions = {},
+): Promise<PostTagDisplayData> {
+	const {
+		maxGeneralTags: configuredMaxGeneralTags,
+		maxArtistTags: configuredMaxArtistTags,
+		maxCharacterTags: configuredMaxCharacterTags,
+		maxCopyrightTags: configuredMaxCopyrightTags,
+		omittedTags,
+	} = options;
+
+	const maxTags = configuredMaxGeneralTags ?? defaultMaxGeneralTags;
+	const actualTotalTags = processedPostTags.length;
+
+	try {
+		let thumbnailUrl: string | undefined;
+
+		debug('Obtaining additional tag information...');
+		const omittedTagsSet = omittedTags?.length ? new Set(omittedTags) : undefined;
+		const postTags = (await booru.fetchPostTags(post)).filter(
+			(t) => !omittedTagsSet?.has(t.name),
+		);
+
+		debug('Determining container thumbnail...');
+		const aiGeneratedTagIndex = postTags.findIndex((t) => aiTags.includes(t.name));
+		if (aiGeneratedTagIndex >= 0) {
+			postTags.splice(aiGeneratedTagIndex, 1);
+			thumbnailUrl = 'https://i.imgur.com/1Q41hhC.png'; //AI slop warning
+		}
+
+		const postArtistTags: string[] = [];
+		const postCharacterTags: string[] = [];
+		const postCopyrightTags: string[] = [];
+		const postOtherTags: string[] = [];
+
+		const specialTagGroups = distributeTagsIntoCategories({
+			source: postTags,
+			targets: {
+				artistTags: postArtistTags,
+				characterTags: postCharacterTags,
+				copyrightTags: postCopyrightTags,
+				otherTags: postOtherTags,
+			},
+			limit: {
+				artistTagCount: configuredMaxArtistTags,
+				characterTagCount: configuredMaxCharacterTags,
+				copyrightTagCount: configuredMaxCopyrightTags,
+			},
+		});
+
+		const { highestResTag, sexTags, remainingTags } = extractSpecialTags(postOtherTags);
+
+		if (sexTags.size)
+			for (const ignoredTagIfSexCount of ignoredTagsIfSexCount)
+				remainingTags.delete(ignoredTagIfSexCount);
+
+		debug.dir({ postArtistTags, postCharacterTags, postCopyrightTags, postOtherTags });
+		debug.dir({ highestResTag, sexTags, remainingTags });
+
+		const specialTags = [
+			...sexTags,
+			...(highestResTag ? [getBotEmoji(highestResTag.emote)] : []),
+		];
+		const allDisplayedTags = [
+			...specialTags,
+			...Array.from(remainingTags, formatTagName),
+		].slice(0, maxTags);
+		const displayedTagsCount = allDisplayedTags.length;
+		const generalTagsTitle = `${getBotEmoji('tagAccent')} (${displayedTagsCount}/${actualTotalTags})`;
+
+		const getCategoryFieldString = (fieldName: string, group: SpecialTagGroup | undefined) => {
+			if (!group?.output.length) return;
+
+			const content = formatTagNameList(group.output, ' ');
+			if (!content.length) return;
+
+			const displayedCount = group.output.length;
+			const totalCount = group.source.length;
+
+			const infoSuffix =
+				displayedCount < totalCount ? ` (${displayedCount}/${totalCount})` : '';
+
+			return `${fieldName.trim()}${infoSuffix} ${shortenText(content.trim(), 320)}`;
+		};
+
+		let specialTagsContent: string | undefined;
+
+		if (postArtistTags.length + postCharacterTags.length + postCopyrightTags.length > 0) {
+			debug('About to compose tags into container...');
+
+			specialTagsContent = [
+				maxTags > 0 ? '###' : '',
+				getCategoryFieldString(
+					getBotEmoji('artistTagAccent'),
+					specialTagGroups.get(TagTypes.ARTIST),
+				),
+				getCategoryFieldString(
+					getBotEmoji('characterTagAccent'),
+					specialTagGroups.get(TagTypes.CHARACTER),
+				),
+				getCategoryFieldString(
+					getBotEmoji('copyrightTagAccent'),
+					specialTagGroups.get(TagTypes.COPYRIGHT),
+				),
+			]
+				.join(' ')
+				.trim();
+		} else debug('No special tags detected. Categorization omitted.');
+
+		debug('Checking if a component for general tags should be added...');
+		debug('displayedTagsCount =', displayedTagsCount);
+
+		const generalTagsContent =
+			displayedTagsCount > 0
+				? shortenText(`-# ${generalTagsTitle} ${allDisplayedTags.join(' ').trim()}`, 1020)
+				: undefined;
+
+		return {
+			thumbnailUrl,
+			generalTagsContent,
+			specialTagsContent,
+		};
+	} catch (err) {
+		error(
+			err,
+			'A problem occurred while trying to process and format Booru Post tags for a message.',
+		);
+		info('Trying an alternative, simpler way to format Post tags...');
+
+		const postTags = processedPostTags;
+		const displayedTags = postTags.slice(0, maxTags);
+		const displayedTagsCount = displayedTags.length;
+
+		debug('Checking if a simple tags field should even be added...');
+		debug('displayedTagsCount =', displayedTagsCount);
+		if (displayedTagsCount > 0) {
+			debug('A punto de insertar un campo de tags');
+			const generalTagsTitle = `${getBotEmoji('tagAccent')} (${displayedTagsCount}/${actualTotalTags})`;
+			const formattedTagNameList = `${formatTagNameList(displayedTags, ' ')}`.trim();
+			const generalTagsContent = shortenText(
+				`-# ${generalTagsTitle} ${formattedTagNameList}`,
+				1020,
+			);
+
+			return { generalTagsContent };
+		}
+
+		return {};
+	}
 }
 
 function extractSpecialTags(tags: Iterable<string>) {
@@ -528,37 +479,231 @@ function extractSpecialTags(tags: Iterable<string>) {
 	return { sexTags, highestResTag, remainingTags };
 }
 
-/**@description Devuelve un botón y color de contenedor para la fuente especificada (si está disponible).*/
-function getSourceButtonAndColor(
-	source: string,
-	options: { disableLinks?: boolean; componentKey?: number | string } = {},
-) {
-	const { disableLinks = false, componentKey } = options;
+interface DistributeTagsIntoCategoriesOptions {
+	source: Tag[];
+	targets: {
+		artistTags: string[];
+		characterTags: string[];
+		copyrightTags: string[];
+		otherTags: string[];
+	};
+	limit: {
+		artistTagCount?: number;
+		characterTagCount?: number;
+		copyrightTagCount?: number;
+	};
+}
 
-	debug('Antes de mapeos de fuente:', source);
+/**Performs a Round-Robin distribution of Booru Post tags into the specified target arrays.*/
+function distributeTagsIntoCategories(
+	options: DistributeTagsIntoCategoriesOptions,
+): Map<TagType, SpecialTagGroup> {
+	debug('Distributing tags into categories (Round-Robin)...');
+
+	const postTags = options.source;
+
+	const {
+		artistTags: postArtistTags,
+		characterTags: postCharacterTags,
+		copyrightTags: postCopyrightTags,
+		otherTags: postOtherTags,
+	} = options.targets;
+
+	const {
+		artistTagCount: configuredMaxArtistTags,
+		characterTagCount: configuredMaxCharacterTags,
+		copyrightTagCount: configuredMaxCopyrightTags,
+	} = options.limit;
+
+	const specialTagTypes: TagType[] = [TagTypes.ARTIST, TagTypes.CHARACTER, TagTypes.COPYRIGHT];
+
+	const specialTagGroups = new Map<TagType, SpecialTagGroup>([
+		[
+			TagTypes.ARTIST,
+			{
+				source: [],
+				max: configuredMaxArtistTags ?? defaultMaxSpecialTags,
+				output: postArtistTags,
+			},
+		],
+		[
+			TagTypes.CHARACTER,
+			{
+				source: [],
+				max: configuredMaxCharacterTags ?? defaultMaxSpecialTags,
+				output: postCharacterTags,
+			},
+		],
+		[
+			TagTypes.COPYRIGHT,
+			{
+				source: [],
+				max: configuredMaxCopyrightTags ?? defaultMaxSpecialTags,
+				output: postCopyrightTags,
+			},
+		],
+	]);
+
+	for (const tag of postTags) {
+		const specialTagGroup = specialTagGroups.get(tag.type);
+		if (specialTagGroup) specialTagGroup.source.push(tag);
+		else postOtherTags.push(tag.name);
+	}
+
+	//Cap special tags uniformly (bound to type and total maximum)
+	for (
+		let round = 0, totalSpecialTags = 0;
+		totalSpecialTags < maxAllowedTotalSpecialTags;
+		round++
+	) {
+		let added = false;
+
+		for (const specialTagType of specialTagTypes) {
+			const specialTagGroup = specialTagGroups.get(specialTagType);
+
+			if (
+				specialTagGroup
+				&& round < specialTagGroup.source.length
+				&& specialTagGroup.output.length < specialTagGroup.max
+			) {
+				specialTagGroup.output.push(specialTagGroup.source[round].name);
+				totalSpecialTags++;
+				added = true;
+
+				if (totalSpecialTags >= maxAllowedTotalSpecialTags) break;
+			}
+		}
+
+		if (!added) break;
+	}
+
+	return specialTagGroups;
+}
+
+interface GetSourceButtonAndColorOptions {
+	disableLinks?: boolean | null;
+	componentKey?: number | string;
+}
+
+/**@description Returns a button and accent color from a source if available.*/
+function getSourceButtonAndColor(post: Post, options?: GetSourceButtonAndColorOptions) {
+	const { disableLinks = false, componentKey } = options ?? {};
+
+	if (!post.source) return { containerColor: noSource.color, sourceButton: undefined };
+
+	debug('Post has sources:', post.sources);
+
+	debug('Matching URL sources...');
+	const sourceUrl = post.findFirstUrlSource();
+	debug('sourceUrl =', sourceUrl);
+
+	if (!sourceUrl) {
+		debug('Post does not have any URL sources. Generating plain text button...');
+		return {
+			containerColor: noSource.color,
+			sourceButton: new ButtonBuilder()
+				.setCustomId(`!feed_plainText${componentKey != null ? `_${componentKey}` : ''}`)
+				.setStyle(ButtonStyle.Secondary)
+				.setLabel(shortenText(post.source, 72))
+				.setDisabled(true),
+		};
+	}
+
+	debug('Post has URL sources. Creating source link button and deriving accent color...');
+
+	let source = post.source;
+
+	debug('Post sources string before processing:', source);
 	sourceMappings.forEach((mapping) => {
 		source = source.replace(mapping.pattern, mapping.replacement);
 	});
-	debug('Después de mapeos de fuente:', source);
+	debug('Post sources string after processing:', source);
 
-	//Dar estilo a Embed según fuente de la imagen
 	const sourceStyle = BooruSourceStylesList.find((s) => s.pattern.test(source)) ?? unknownSource;
 	const buttonEmoji = sourceStyle.emoji;
 	const containerColor = sourceStyle.color;
 	const sourceTooLong = source.length > 512;
 
-	if (sourceTooLong) warn('El texto de una fuente del Post sobrepasa los 512 caracteres');
+	if (sourceTooLong) warn('The sources string of a Post was too long.');
 
 	const sourceButton = sourceTooLong
 		? new ButtonBuilder()
 				.setStyle(ButtonStyle.Danger)
-				.setCustomId(`!feed_invalidUrl${componentKey ? `_${componentKey}` : ''}`)
+				.setCustomId(`!feed_invalidUrl${componentKey != null ? `_${componentKey}` : ''}`)
 				.setDisabled(true)
 		: new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(source).setDisabled(!!disableLinks);
 
 	if (buttonEmoji) sourceButton.setEmoji(getBotEmojiResolvable(buttonEmoji));
 
 	return { sourceButton, containerColor };
+}
+
+interface MakeBooruButtonOptions {
+	disabled?: boolean | null;
+}
+
+function makeBooruButton(post: Post, options?: MakeBooruButtonOptions): ButtonBuilder {
+	const { disabled = false } = options ?? {};
+
+	return new ButtonBuilder()
+		.setEmoji(getBotEmojiResolvable('gelbooruColor'))
+		.setStyle(ButtonStyle.Link)
+		.setURL(`https://gelbooru.com/index.php?page=post&s=view&id=${post.id}`)
+		.setDisabled(!!disabled);
+}
+
+interface MakeTagsButtonOptions extends MakeBooruButtonOptions {
+	componentKey?: number | string;
+	isNotFeed?: boolean | null;
+}
+
+function makeTagsButton(options?: MakeTagsButtonOptions): ButtonBuilder {
+	const { disabled = false, componentKey = '', isNotFeed = false } = options ?? {};
+
+	return new ButtonBuilder()
+		.setEmoji(getBotEmojiResolvable('tagWhite'))
+		.setStyle(ButtonStyle.Primary)
+		.setCustomId(
+			getBoorutatoCustomId('showFeedImageTags', isNotFeed ? 'NaF' : '', `${componentKey}`),
+		)
+		.setDisabled(!!disabled);
+}
+
+interface MakeContributionButtonOptions extends MakeBooruButtonOptions {
+	componentKey?: number | string;
+}
+
+function makeContributionButton(options?: MakeContributionButtonOptions): ButtonBuilder {
+	const { disabled = false, componentKey = '' } = options ?? {};
+
+	return new ButtonBuilder()
+		.setEmoji(getBotEmojiResolvable('handshakeWhite'))
+		.setStyle(ButtonStyle.Success)
+		.setCustomId(getBoorutatoCustomId('contribute', `${componentKey}`))
+		.setDisabled(!!disabled);
+}
+
+interface MakeDeleteButtonOptions extends MakeBooruButtonOptions {
+	componentKey?: number | string;
+	isNotFeed?: boolean | null;
+	manageableBy?: string | null;
+}
+
+function makeDeleteButton(options?: MakeDeleteButtonOptions): ButtonBuilder {
+	const { disabled = false, componentKey = '', isNotFeed = false, manageableBy } = options ?? {};
+
+	return new ButtonBuilder()
+		.setEmoji(getBotEmojiResolvable('xmarkWhite'))
+		.setStyle(ButtonStyle.Danger)
+		.setCustomId(
+			getBoorutatoCustomId(
+				'deletePost',
+				manageableBy ?? '',
+				isNotFeed ? 'NaF' : '',
+				`${componentKey}`,
+			),
+		)
+		.setDisabled(!!disabled);
 }
 
 export interface Subscription {
@@ -766,7 +911,6 @@ export async function searchAndReplyWithPost(
 
 	const author = request.user;
 
-	//Petición
 	try {
 		info('Buscando Posts...');
 		const booru = getMainBooruClient();
@@ -777,7 +921,6 @@ export async function searchAndReplyWithPost(
 
 		const posts = await booru.search(finalTags, { limit: +poolSize });
 
-		//Manejo de respuesta
 		if (!posts.length) {
 			warn('La respuesta de búsqueda no tiene resultados');
 			const replyOptions = {
@@ -791,7 +934,6 @@ export async function searchAndReplyWithPost(
 		debug('posts =');
 		debug.dir(posts);
 
-		//Crear presentaciones
 		info('Preparando mensaje(s) de respuesta de búsqueda...');
 		const postMessages = await Promise.all(
 			posts.map((post, i) =>
@@ -805,7 +947,6 @@ export async function searchAndReplyWithPost(
 			),
 		);
 
-		//Enviar mensajes
 		info('Enviando mensaje(s) de respuesta de búsqueda...');
 		const firstPostMessage = postMessages.shift() as {
 			container: ContainerBuilder;
