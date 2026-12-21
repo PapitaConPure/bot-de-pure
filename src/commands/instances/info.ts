@@ -14,7 +14,7 @@ import { fetchMember } from '@/utils/discord';
 import { getBotEmojiResolvable } from '@/utils/emojis';
 import { compressId } from '@/utils/encoding';
 import { fetchGuildMembers } from '@/utils/guildratekeeper';
-import { improveNumber, quantityDisplay, shortenText } from '@/utils/misc';
+import { quantityDisplay, shortenText } from '@/utils/misc';
 import { Command, CommandOptions, CommandTags } from '../commons';
 
 /**

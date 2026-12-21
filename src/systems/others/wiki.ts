@@ -210,7 +210,7 @@ export async function searchCommands(
 			distance =
 				command.aliases
 					.map((alias) => edlDistance(alias, query))
-					.reduce((a, b) => (a < b ? a : b), 999) + nameBias;
+					.reduce((a, b) => Math.min(a, b), 999) + nameBias;
 
 			if (distance > 3) continue;
 		}
