@@ -9,7 +9,7 @@ import {
 	parsePresenceSpecialDates,
 } from './specialDates';
 
-const { error } = Logger('WARN', 'Presence');
+const { warn, error } = Logger('WARN', 'Presence');
 
 const presence = {
 	status: txtToArray(import.meta.url, './status.txt'),
@@ -17,6 +17,21 @@ const presence = {
 };
 
 const PRESENCE_TICK_INTERVAL_RANGE = [20, 35] as const;
+
+export async function trySetLoadingPresence(client: Client) {
+	try {
+		return client.user?.setActivity({
+			type: 4,
+			name: 'loading',
+			state: `⏳ Despertando...`,
+		});
+	} catch (err) {
+		warn(
+			'Ocurrió un error al intentar mostrar la actividad para "cargando" durante la inicialización del bot.',
+		);
+		error(err);
+	}
+}
 
 /**
  * @description
