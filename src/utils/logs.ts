@@ -1,5 +1,5 @@
 import chalk from 'chalk';
-import type { ValuesOf } from '../types/util';
+import type { ValuesOf } from 'types';
 
 const LogLevels = {
 	DEBUG: 0,
@@ -35,7 +35,7 @@ const LogLevelColors = {
 
 const longestLogLevelName = Object.values(LogLevelNames)
 	.map((name) => name.length)
-	.reduce((a, b) => (a > b ? a : b), 0);
+	.reduce((a, b) => Math.max(a, b), 0);
 
 const logLevelPrefix = (logLevel: LogLevelKey) =>
 	LogLevelColors[logLevel](LogLevelNames[logLevel].padEnd(longestLogLevelName));
