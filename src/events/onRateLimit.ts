@@ -1,10 +1,11 @@
-import chalk from 'chalk';
+import Logger from '@/utils/logs';
+
+const { warn } = Logger('WARN', 'RateLimit');
 
 export function onRateLimit(rateLimit: import('discord.js').RateLimitData) {
-	console.log(
-		chalk.redBright('RateLimit'),
-		chalk.yellowBright(`(${rateLimit.timeToReset}ms / global ${rateLimit.global}):`),
-		chalk.bgCyanBright.black.bold(`${rateLimit.method} →`),
-		chalk.greenBright(rateLimit.route),
+	warn(
+		`(${rateLimit.timeToReset}ms / global ${rateLimit.global}):`,
+		`${rateLimit.method} →`,
+		rateLimit.route,
 	);
 }

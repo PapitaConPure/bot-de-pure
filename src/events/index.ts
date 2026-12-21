@@ -12,12 +12,14 @@ export { onStartup } from './onStartup';
 export { onVoiceUpdate } from './onVoiceUpdate';
 export { onShutdown, onUncaughtException, onUnhandledRejection } from './process';
 
-import chalk from 'chalk';
+import Logger from '@/utils/logs';
 import { auditError } from '../systems/others/auditor';
 
+const { warn, error } = Logger('WARN', 'Events');
+
 /**Cuando se recibe un error inesperado durante un evento asíncrono*/
-export function onCriticalError(error: Error) {
-	console.log(chalk.bgRed.whiteBright('Ocurrió un error de evento inesperado'));
-	console.error(error);
-	auditError(error, { brief: 'Se rechazó inesperadamente una promesa de evento', ping: true });
+export function onCriticalError(err: Error) {
+	warn('An unexpected error occurred during an event.');
+	error(err);
+	auditError(err, { brief: 'Se rechazó inesperadamente una promesa de evento', ping: true });
 }

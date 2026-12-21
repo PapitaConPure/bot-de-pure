@@ -1,6 +1,5 @@
 'use strict';
 
-import chalk from 'chalk';
 import { addMilliseconds, differenceInMilliseconds, getUnixTime } from 'date-fns';
 import type {
 	GuildMember,
@@ -134,7 +133,7 @@ export class PureVoiceUpdateHandler {
 	}
 
 	/**@description Para controlar errores ocasionados por una eliminación prematura de uno de los canales asociados a una sesión.*/
-	prematureError = () => warn(chalk.gray('Canal probablemente eliminado prematuramente'));
+	prematureError = () => warn('PuréVoice channel may have been prematurely deleted.');
 
 	/**@description Comprueba si el cambio de estado no es un movimiento entre canales de voz.*/
 	isNotConnectionUpdate = () => this.#oldState.channelId === this.#state.channelId;
@@ -1152,21 +1151,19 @@ async function destroySession(
 
 	if (oldChannel) pvDocument.removeFromSessionsList(oldChannel.id);
 
-	const removed = await attemptManyTimes(
-		{
-			task: async () => {
-				await session.deleteOne().catch((err) => {
-					error(new Error(`Failed to remove session entry: #${pvSessionName}`));
-					error(err);
-				});
-				return true;
-			},
-			attempts: 3,
-			onReattempt: (remaining) =>
-				info(`Retrying removal of session entry (${remaining} attempts left)...`),
-			getFallback: () => false,
+	const removed = await attemptManyTimes({
+		task: async () => {
+			await session.deleteOne().catch((err) => {
+				error(new Error(`Failed to remove session entry: #${pvSessionName}`));
+				error(err);
+			});
+			return true;
 		},
-	);
+		attempts: 3,
+		onReattempt: (remaining) =>
+			info(`Retrying removal of session entry (${remaining} attempts left)...`),
+		getFallback: () => false,
+	});
 
 	if (removed) info(`Removed session entry: #${pvSessionName}`);
 	else warn(`Couldn't remove session entry: #${pvSessionName}`);

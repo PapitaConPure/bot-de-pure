@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 import { GlobalFonts, type Image, loadImage } from '@napi-rs/canvas';
-import chalk from 'chalk';
 import { getUnixTime } from 'date-fns';
 import type {
 	Client,
@@ -51,7 +50,7 @@ const { debug: feedDebug } = Logger('WARN', 'FeedStartup');
 export async function onStartup(client: Client) {
 	globalConfigs.maintenance = '1';
 
-	info(chalk.cyan('Obtaining hostname...'));
+	info('Obtaining hostname...');
 	await resolveHost({
 		fallback: 'Desconocido',
 		onFailure: () => warn('Failed to get hostname. Set a default name instead.'),
@@ -61,21 +60,21 @@ export async function onStartup(client: Client) {
 	info('Trying to set "loading" presence...');
 	await trySetLoadingPresence(client);
 
-	info(chalk.magenta('Setting up emoji definitions...'));
+	info('Setting up emoji definitions...');
 	await setupAppEmojis();
 
-	info(chalk.magenta('Fetching Discord guild members...'));
+	info('Fetching Discord guild members...');
 	await fetchAllGuildMembers();
 
-	info(chalk.bold.magentaBright('Compiling Commands...'));
+	info('Compiling Commands...');
 	const commands = await fetchCommandsFromFiles();
 	registerCommands(commands, false);
 
-	info(chalk.bold.magentaBright('Compiling Actions...'));
+	info('Compiling Actions...');
 	const actions = await fetchActionsFromFiles();
 	registerActions(actions, false);
 
-	info(chalk.bold.magentaBright('Compiling Auto-Systems...'));
+	info('Compiling Auto-Systems...');
 	const systemResponses = await fetchSystemsResponsesFromFiles();
 	registerSystemsResponses(systemResponses, false);
 
@@ -100,7 +99,7 @@ export async function onStartup(client: Client) {
 
 		slashDebug(`Registered Commands:`, restGlobal);
 	} catch (err) {
-		warn(chalk.bold.redBright('Failed to load Slash and/or Contextual Commands.'));
+		warn('Failed to load Slash and/or Contextual Commands.');
 		error(err);
 	}
 

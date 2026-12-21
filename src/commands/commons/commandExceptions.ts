@@ -1,4 +1,3 @@
-import chalk from 'chalk';
 import {
 	type AutocompleteInteraction,
 	EmbedBuilder,
@@ -15,7 +14,10 @@ import GuildConfig from '@/models/guildconfigs';
 import { auditError } from '@/systems/others/auditor';
 import type { AnyCommandInteraction, CommandRequest } from '@/types/commands';
 import { isNotModerator } from '@/utils/discord';
+import Logger from '@/utils/logs';
 import { Command } from './commandBuilder';
+
+const { warn, error } = Logger('WARN', 'CmdExceptions');
 
 type ExclusionTestFn = (request: CommandRequest | AnyCommandInteraction) => Promise<boolean>;
 
@@ -128,7 +130,7 @@ interface ErrorLogOptions {
 
 /**@returns Whether the error was due to a lack of permissions (`true`) or not (`false`).*/
 export function handleAndAuditError(
-	error: Error,
+	err: Error,
 	request:
 		| CommandRequest
 		| AnyCommandInteraction
@@ -137,7 +139,7 @@ export function handleAndAuditError(
 		| MessageContextMenuCommandInteraction,
 	logOptions: ErrorLogOptions = {},
 ) {
-	if (error.message === 'Missing Permissions') {
+	if (err.message === 'Missing Permissions') {
 		const user: User = 'author' in request ? request.author : request.user;
 		const permsEmbed = new EmbedBuilder()
 			.setColor(0x0000ff)
@@ -179,8 +181,8 @@ export function handleAndAuditError(
 		else brief = 'Ha ocurrido un error desconocido';
 	}
 
-	console.log(chalk.bold.redBright(brief));
-	console.error(error);
-	auditError(error, { request, brief, details, ping: true });
+	warn(brief);
+	error(err);
+	auditError(err, { request, brief, details, ping: true });
 	return false;
 }

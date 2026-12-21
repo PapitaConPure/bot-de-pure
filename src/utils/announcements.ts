@@ -1,5 +1,4 @@
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
-import chalk from 'chalk';
 import {
 	AttachmentBuilder,
 	ContainerBuilder,
@@ -12,6 +11,9 @@ import {
 import { tenshiColor } from '@/data/globalProps';
 import images from '@/data/images.json';
 import { fetchGuildMembers } from '@/utils/guildratekeeper';
+import Logger from './logs';
+
+const { warn, error } = Logger('WARN', 'Announcements');
 
 export async function sendWelcomeMessage(member: GuildMember | PartialGuildMember) {
 	if (member == null || typeof member !== 'object')
@@ -121,12 +123,8 @@ export async function sendWelcomeMessage(member: GuildMember | PartialGuildMembe
 			files: [attachment],
 		});
 	} catch (err) {
-		console.log(
-			chalk.redBright.bold(
-				'Ocurrió un problema al intentar enviar un mensaje de bienvenida:',
-			),
-		);
-		console.error(err);
+		warn('Ocurrió un problema al intentar enviar un mensaje de bienvenida:');
+		error(err);
 	}
 }
 
@@ -197,7 +195,7 @@ export async function sendFarewellMessage(member: GuildMember | PartialGuildMemb
 			files: [attachment],
 		});
 	} catch (err) {
-		console.log(chalk.redBright.bold('Error de despedida'));
+		console.log('Error de despedida');
 		console.error(err);
 	}
 }

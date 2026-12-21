@@ -33,7 +33,6 @@
     "@date-fns/utc": "^2.1.1",
     "@napi-rs/canvas": "^1.2.1",
     "@papitaconpure/booru-client": "^2.0.6",
-    "chalk": "^6.0.1",
     "date-fns": "^4.4.0",
     "discord.js": "^14.28.1",
     "groq-sdk": "^1.6.0",
@@ -41,6 +40,7 @@
     "mongoose-int32": "^0.6.0",
     "node-catbox": "^6.0.0",
     "object-sizeof": "^3.0.1",
+    "picocolors": "^1.1.1",
     "sagiri": "^5.0.0"
   },
   "devDependencies": {

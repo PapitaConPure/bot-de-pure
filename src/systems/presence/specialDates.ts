@@ -8,7 +8,9 @@ const { fatal } = Logger('WARN', 'PresenceSpecialDate');
 type AtLeastOneMessage = [string, ...string[]];
 export type PresenceRecurringSpecialDateKey = `${string}-${string}`;
 export type PresenceYearSpecificSpecialDateKey = `${string}-${string}-${string}`;
-export type PresenceSpecialDateKey = PresenceRecurringSpecialDateKey | PresenceYearSpecificSpecialDateKey;
+export type PresenceSpecialDateKey =
+	| PresenceRecurringSpecialDateKey
+	| PresenceYearSpecificSpecialDateKey;
 export interface PresenceSpecialDate {
 	date: PresenceSpecialDateKey;
 	messages: AtLeastOneMessage;

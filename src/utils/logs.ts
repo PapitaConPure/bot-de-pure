@@ -1,4 +1,7 @@
-import chalk from 'chalk';
+import { UTCDate } from '@date-fns/utc';
+import { format } from 'date-fns';
+import pc from 'picocolors';
+import type { Formatter } from 'picocolors/types';
 import type { ValuesOf } from 'types';
 
 const LogLevels = {
@@ -13,7 +16,6 @@ const LogLevels = {
 export type LogLevelKey = keyof typeof LogLevels;
 export type LogLevel = ValuesOf<typeof LogLevels>;
 
-/**@satisfies {Record<LogLevelKey, `{${LogLevelKey}}`>}*/
 const LogLevelNames = {
 	DEBUG: '{DEBUG}',
 	INFO: '{INFO}',
@@ -21,26 +23,31 @@ const LogLevelNames = {
 	ERROR: '{ERROR}',
 	FATAL: '{FATAL}',
 	CATAS: '{CATAS}',
-} as const;
+} as const satisfies Record<LogLevelKey, `{${LogLevelKey}}`>;
 
-/**@satisfies {Record<LogLevelKey, chalk.Chalk>}*/
+const colBgBluescreen = makeRGBMapper(0, 0, 255, { bg: true });
+const colWarn = makeRGBMapper(255, 140, 70);
+
 const LogLevelColors = {
-	DEBUG: chalk.white,
-	INFO: chalk.blueBright,
-	WARN: chalk.rgb(255, 140, 70),
-	ERROR: chalk.redBright,
-	FATAL: chalk.whiteBright.bgRgb(0, 0, 255),
-	CATAS: chalk.whiteBright.bgRgb(0, 0, 255),
-} as const;
+	DEBUG: pc.white,
+	INFO: pc.blueBright,
+	WARN: colWarn,
+	ERROR: pc.redBright,
+	FATAL: (input) => pc.whiteBright(colBgBluescreen(input)),
+	CATAS: (input) => pc.whiteBright(colBgBluescreen(input)),
+} as const satisfies Record<LogLevelKey, Formatter>;
 
 const longestLogLevelName = Object.values(LogLevelNames)
 	.map((name) => name.length)
 	.reduce((a, b) => Math.max(a, b), 0);
 
+const formattedTime = () => pc.gray(`${format(new UTCDate(), '[YYYY-MM-dd-HH:mm:ss.SSS]')}`);
+
 const logLevelPrefix = (logLevel: LogLevelKey) =>
 	LogLevelColors[logLevel](LogLevelNames[logLevel].padEnd(longestLogLevelName));
 
-const logLevelOutput = (logLevel: LogLevelKey, ...data) => LogLevelColors[logLevel](...data);
+const logLevelOutput = (logLevel: LogLevelKey, ...data: unknown[]) =>
+	LogLevelColors[logLevel](data.join(' '));
 
 /**
  * @param {LogLevelKey} logLevel
@@ -52,7 +59,7 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 	prefix = prefix.trim();
 	if (!prefix.startsWith('[')) prefix = `[${prefix}`;
 	if (!prefix.endsWith(']')) prefix = `${prefix}]`;
-	prefix = chalk.cyanBright(prefix);
+	prefix = pc.cyanBright(prefix);
 
 	/**
 	 * @description
@@ -72,7 +79,7 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 	 */
 	debug.dir = (data: unknown, options?: Record<string, unknown>) => {
 		if (LOG_LEVEL > LogLevels.DEBUG) return;
-		console.log(logLevelPrefix('DEBUG'), prefix);
+		console.log(formattedTime(), logLevelPrefix('DEBUG'), prefix);
 		console.log(logLevelOutput('DEBUG', '- '.repeat(5)));
 		console.dir(data, options);
 		console.log(logLevelOutput('DEBUG', '~ '.repeat(5)));
@@ -84,7 +91,7 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 	 */
 	debug.table = (data: unknown, properties?: string[]) => {
 		if (LOG_LEVEL > LogLevels.DEBUG) return;
-		console.log(logLevelPrefix('DEBUG'), prefix);
+		console.log(formattedTime(), logLevelPrefix('DEBUG'), prefix);
 		console.log(logLevelOutput('DEBUG', '- '.repeat(5)));
 		console.table(data, properties);
 		console.log(logLevelOutput('DEBUG', '~ '.repeat(5)));
@@ -98,7 +105,12 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 	 */
 	function info(...data: unknown[]) {
 		LOG_LEVEL <= LogLevels.INFO
-			&& console.info(logLevelPrefix('INFO'), prefix, logLevelOutput('INFO', ...data));
+			&& console.info(
+				formattedTime(),
+				logLevelPrefix('INFO'),
+				prefix,
+				logLevelOutput('INFO', ...data),
+			);
 	}
 
 	/**
@@ -108,7 +120,7 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 	 */
 	info.dir = (data: unknown, options?: Record<string, unknown>) => {
 		if (LOG_LEVEL > LogLevels.INFO) return;
-		console.log(logLevelPrefix('INFO'), prefix);
+		console.log(formattedTime(), logLevelPrefix('INFO'), prefix);
 		console.log(logLevelOutput('INFO', '- '.repeat(5)));
 		console.dir(data, options);
 		console.log(logLevelOutput('INFO', '- '.repeat(5)));
@@ -120,7 +132,7 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 	 */
 	info.table = (data: unknown, properties?: string[]) => {
 		if (LOG_LEVEL > LogLevels.INFO) return;
-		console.log(logLevelPrefix('INFO'), prefix);
+		console.log(formattedTime(), logLevelPrefix('INFO'), prefix);
 		console.log(logLevelOutput('INFO', '- '.repeat(5)));
 		console.table(data, properties);
 		console.log(logLevelOutput('INFO', '~ '.repeat(5)));
@@ -134,7 +146,12 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 	 */
 	function warn(...data: unknown[]) {
 		LOG_LEVEL <= LogLevels.WARN
-			&& console.warn(logLevelPrefix('WARN'), prefix, logLevelOutput('WARN', ...data));
+			&& console.warn(
+				formattedTime(),
+				logLevelPrefix('WARN'),
+				prefix,
+				logLevelOutput('WARN', ...data),
+			);
 	}
 
 	/**
@@ -147,6 +164,7 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 	function error(err: Error, ...data: unknown[]) {
 		LOG_LEVEL <= LogLevels.ERROR
 			&& console.error(
+				formattedTime(),
 				logLevelPrefix('ERROR'),
 				prefix,
 				logLevelOutput('ERROR', err, ...data),
@@ -164,6 +182,7 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 	function fatal(err: Error, ...data: unknown[]): never {
 		LOG_LEVEL <= LogLevels.FATAL
 			&& console.error(
+				formattedTime(),
 				logLevelPrefix('FATAL'),
 				prefix,
 				logLevelOutput('FATAL', err, ...data),
@@ -179,7 +198,12 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 	 * @param data Los datos de interés del evento.
 	 */
 	function catastrophic(err: Error, ...data: unknown[]) {
-		console.error(logLevelPrefix('CATAS'), prefix, logLevelOutput('CATAS', err, ...data));
+		console.error(
+			formattedTime(),
+			logLevelPrefix('CATAS'),
+			prefix,
+			logLevelOutput('CATAS', err, ...data),
+		);
 		try {
 			throw err;
 		} finally {
@@ -188,4 +212,39 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 	}
 
 	return { debug, info, warn, error, fatal, catastrophic };
+}
+
+function replaceClose(str: string, close: string, replace: string, index: number): string {
+	let result = '';
+	let cursor = 0;
+
+	do {
+		result += str.substring(cursor, index) + replace;
+		cursor = index + close.length;
+		index = str.indexOf(close, cursor);
+	} while (~index);
+
+	return `${result}${str.substring(cursor)}`;
+}
+
+function formatter(open: string, close: string, replace = open): (input: unknown) => string {
+	return (input) => {
+		const str = `${input}`;
+		const index = str.indexOf(close, open.length);
+
+		return ~index
+			? open + replaceClose(str, close, replace, index) + close
+			: open + str + close;
+	};
+}
+
+export function makeRGBMapper(
+	r: number,
+	g: number,
+	b: number,
+	options: { bg?: boolean } = {},
+): (input: unknown) => string {
+	return options?.bg
+		? formatter(`\x1b[48;2;${r};${g};${b}m`, '\x1b[49m')
+		: formatter(`\x1b[38;2;${r};${g};${b}m`, '\x1b[39m');
 }
