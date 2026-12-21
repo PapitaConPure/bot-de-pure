@@ -10,14 +10,14 @@ import type {
 } from 'discord.js';
 import { REST } from 'discord.js';
 import { Routes } from 'discord-api-types/v9';
-import { connect as mongooseConnect, set as mongooseSet } from 'mongoose';
-import { databaseUri } from '@/core/db';
+import { setupMongooseAndConnect } from '@/core/db';
 import { fetchSystemsResponsesFromFiles } from '@/responses/commons/sysResDiscovery';
 import { registerSystemsResponses } from '@/responses/commons/sysResRegistry';
 import { cleanupPurevoiceSystems } from '@/systems/others/purevoice';
 import { initializeWebhookMessageOwners } from '@/utils/discordagent';
 import { setupAppEmojis } from '@/utils/emojis';
 import { fetchAllGuildMembers } from '@/utils/guildratekeeper';
+import Logger from '@/utils/logs';
 import { withTimeout } from '@/utils/promises';
 import { fetchActionsFromFiles } from '../actions/commons/actionDiscovery';
 import { registerActions } from '../actions/commons/actionRegistry';
@@ -41,69 +41,48 @@ import { feedTagSubscriptionsCache, setupFeedUpdateStack } from '../systems/boor
 import { auditSystem } from '../systems/others/auditor';
 import { initializeMessageCascades } from '../systems/others/messageCascades';
 import { processReminders } from '../systems/others/remindersScheduler';
-import { modifyPresence } from '../systems/presence/presence';
+import { modifyPresence, trySetLoadingPresence } from '../systems/presence/presence';
 
-const logOptions = {
-	slash: false,
-	prefixes: false,
-	booruTags: false,
-	feedSuscriptions: false,
-};
+const { debug, info, warn, error, catastrophic } = Logger('INFO', 'Startup');
+const { debug: slashDebug } = Logger('WARN', 'SlashStartup');
+const { debug: prefixDebug } = Logger('WARN', 'PrefixesStartup');
+const { debug: feedDebug } = Logger('WARN', 'FeedStartup');
 
 export async function onStartup(client: Client) {
 	globalConfigs.maintenance = '1';
 
-	console.log(chalk.cyan('Obteniendo nombre de host...'));
+	info(chalk.cyan('Obtaining hostname...'));
 	await resolveHost({
 		fallback: 'Desconocido',
-		onFailure: () =>
-			console.log(
-				chalk.yellowBright(
-					'No se pudo obtener el nombre de host. Se estableció un nombre por defecto',
-				),
-			),
+		onFailure: () => warn('Failed to get hostname. Set a default name instead.'),
 	});
-	console.log(chalk.gray(`Hostname: ${getHostName()}`));
+	debug(`Hostname: ${getHostName()}`);
 
-	console.log(chalk.cyan('Estableciendo actividad de "cargando"...'));
-	try {
-		client.user?.setActivity({
-			type: 4,
-			name: 'loading',
-			state: `⏳ Despertando...`,
-		});
-	} catch (error) {
-		console.log(
-			chalk.bold.redBright(
-				'Ocurrió un error al intentar mostrar la actividad para "cargando" durante la inicialización del bot.',
-			),
-		);
-		console.error(error);
-	}
+	info('Trying to set "loading" presence...');
+	await trySetLoadingPresence(client);
 
-	console.log(chalk.magenta('Preparando definiciones de emojis...'));
+	info(chalk.magenta('Setting up emoji definitions...'));
 	await setupAppEmojis();
 
-	console.log(chalk.magenta('Obteniendo miembros de servidores de Discord...'));
+	info(chalk.magenta('Fetching Discord guild members...'));
 	await fetchAllGuildMembers();
 
-	console.log(chalk.bold.magentaBright('Compilando comandos...'));
+	info(chalk.bold.magentaBright('Compiling Commands...'));
 	const commands = await fetchCommandsFromFiles();
 	registerCommands(commands, false);
 
-	console.log(chalk.bold.magentaBright('Compilando acciones...'));
+	info(chalk.bold.magentaBright('Compiling Actions...'));
 	const actions = await fetchActionsFromFiles();
 	registerActions(actions, false);
 
-	console.log(chalk.bold.magentaBright('Compilando auto-sistemas...'));
+	info(chalk.bold.magentaBright('Compiling Auto-Systems...'));
 	const systemResponses = await fetchSystemsResponsesFromFiles();
 	registerSystemsResponses(systemResponses, false);
 
-	if (remoteStartup)
-		console.log(chalk.redBright.bold('Se inicializará para un entorno de producción.'));
-	else console.log(chalk.cyanBright.bold('Se inicializará para un entorno de desarrollo.'));
+	if (remoteStartup) info('Everything will be set up for a production environment.');
+	else info('Everything will be set up for a development environment.');
 
-	console.log(chalk.bold.magentaBright('Cargando comandos Slash y Contextuales...'));
+	info('Loading Slash and Context Commands...');
 	const restGlobal = new REST({ version: '9' }).setToken(discordToken);
 	const commandData = (
 		puré.slash as Collection<string, RESTPostAPIApplicationCommandsJSONBody>
@@ -111,30 +90,26 @@ export async function onStartup(client: Client) {
 
 	try {
 		if (!client.application)
-			throw new ReferenceError("'client.application' was not properly defined");
+			return catastrophic(
+				new ReferenceError("'client.application' was not properly defined."),
+			);
 
 		await restGlobal.put(Routes.applicationCommands(client.application.id), {
 			body: commandData,
 		});
 
-		logOptions.slash && console.log(`Comandos registrados:`, restGlobal);
-	} catch (error) {
-		console.log(
-			chalk.bold.redBright(
-				'Ocurrió un error al intentar cargar los comandos Slash y/o Contextuales.',
-			),
-		);
-		console.error(error);
+		slashDebug(`Registered Commands:`, restGlobal);
+	} catch (err) {
+		warn(chalk.bold.redBright('Failed to load Slash and/or Contextual Commands.'));
+		error(err);
 	}
 
-	console.log(chalk.cyan('Calculando semilla y horario (compatibilidad)...'));
+	info('Calculating seed and time (compatibility)...');
 	const currentTime = Date.now();
 	globalConfigs.startupTime = currentTime;
 	globalConfigs.seed = currentTime / 60000;
 
-	console.log(chalk.magenta('Obteniendo información del host...'));
-
-	console.log(chalk.magenta('Indexando Slots de Puré...'));
+	info('Indexing special "slot" channels...');
 	(
 		await Promise.all([
 			client.guilds.cache.get(serverIds.slot1),
@@ -149,50 +124,46 @@ export async function onStartup(client: Client) {
 	) as GuildTextBasedChannel;
 
 	//Cargado de datos de base de datos
-	console.log(chalk.yellowBright.italic('Cargando datos de base de datos...'));
-	console.log(chalk.gray('Conectando a Cluster en la nube...'));
-	const mongoUri: string = databaseUri.resolve();
-	databaseUri.redact();
-	mongooseSet('strictQuery', false);
-	mongooseConnect(mongoUri);
+	info('Loading database...');
+	debug('Connecting to cluster...');
+	setupMongooseAndConnect();
 
-	console.log(chalk.gray('Obteniendo documentos...'));
+	debug('Fetching documents...');
 	const [prefixPairs, userConfigs] = await Promise.all([
 		PrefixPairs.find({}),
 		UserConfigModel.find({}),
 	]);
 
-	console.log(chalk.gray('Facilitando prefijos...'));
+	debug('Setting up prefixes...');
 	prefixPairs.forEach((pp) => {
 		prefixes[pp.guildId] = {
 			raw: pp.pure.raw,
 			regex: pp.pure.regex,
 		};
 	});
-	logOptions.prefixes && console.table(prefixes);
+	prefixDebug.table(prefixes);
 
-	console.log(chalk.gray('Preparando Cascadas de Mensajes...'));
+	debug('Setting up Message Cascades...');
 	await initializeMessageCascades();
 
-	console.log(chalk.gray('Preparando sistema PuréVoice...'));
+	debug('Setting up PuréVoice System...');
 	await cleanupPurevoiceSystems();
 
-	console.log(chalk.gray('Preparando Suscripciones de Feeds...'));
+	debug('Setting up Feed Subscriptions...');
 	userConfigs.forEach((config) => {
 		const suscriptions = new Map<string, string[]>();
 		for (const [chId, tags] of config.feedTagSuscriptions) suscriptions.set(chId, tags);
 		feedTagSubscriptionsCache.set(config.userId, suscriptions);
 	});
-	logOptions.feedSuscriptions
-		&& console.log({ feedTagSuscriptionsCache: feedTagSubscriptionsCache });
+	feedDebug({ feedTagSuscriptionsCache: feedTagSubscriptionsCache });
 
-	console.log(chalk.gray('Preparando recordatorios...'));
+	debug('Setting up Reminders...');
 	await processReminders();
 
-	console.log(chalk.gray('Preparando Dueños de Mensajes de Agentes Puré...'));
+	debug('Setting up Webhook Message Owners...');
 	await initializeWebhookMessageOwners();
 
-	console.log(chalk.gray('Preparando Tabla de Puré...'));
+	debug('Setting up PuréTable...');
 	const puretable = (await PureTable.findOne({})) ?? new PureTable();
 	puretable.cells = [...puretable.cells].map((arr) =>
 		[...(arr as unknown as string[])].map((cell: string) =>
@@ -232,10 +203,10 @@ export async function onStartup(client: Client) {
 	for (const cell of emoteCells)
 		Object.defineProperty(globalConfigs.loademotes, cell.id, { value: cell.image });
 
-	console.log(chalk.gray('Iniciando cambios de presencia periódicos'));
+	debug('Initializing periodic user presence changes.');
 	modifyPresence(client);
 
-	console.log(chalk.rgb(158, 114, 214)('Registrando fuentes'));
+	info('Registering fonts...');
 	GlobalFonts.registerFromPath(
 		join(__dirname, '..', 'assets', 'fonts', 'Alice-Regular.ttf'),
 		'headline',
@@ -260,7 +231,7 @@ export async function onStartup(client: Client) {
 	GlobalFonts.registerFromPath(join(__dirname, '..', 'fonts', 'DINPro-Cond.otf'), 'dinpro');
 
 	globalConfigs.maintenance = '';
-	console.log(chalk.greenBright.bold('Bot conectado y funcionando'));
+	info('Bot is up and running!');
 	auditSystem(
 		'Bot conectado y funcionando',
 		{ name: 'Host', value: getHostName(), inline: true },
