@@ -1,24 +1,27 @@
+import Logger from '@/utils/logs';
 import { discordToken } from '../data/globalProps';
 import * as events from '../events';
 import { initializeClient } from './client';
 import { databaseUri } from './db';
 
+const { info } = Logger('INFO', 'Bootstrap');
+
 export async function bootstrap() {
-	console.log('Inicializando bot...');
+	info('Booting bot up...');
 
 	databaseUri.resolve();
 
-	console.time('Creación de cliente de Discord');
+	console.time('Discord client initialization');
 	const client = initializeClient();
-	console.timeEnd('Creación de cliente de Discord');
+	console.timeEnd('Discord client initialization');
 
-	console.time('Registro de eventos de proceso');
+	console.time('Process events registration');
 	process.on('uncaughtException', events.onUncaughtException);
 	process.on('unhandledRejection', events.onUnhandledRejection);
 	process.on('SIGTERM', events.onShutdown);
-	console.timeEnd('Registro de eventos de proceso');
+	console.timeEnd('Process events registration');
 
-	console.time('Registro de eventos del cliente');
+	console.time('Client events registration');
 	client.on('clientReady', events.onStartup);
 	client.on('messageCreate', events.onMessage);
 	client.on('messageReactionAdd', events.onReactionAdd);
@@ -34,5 +37,5 @@ export async function bootstrap() {
 	client.on('error', events.onCriticalError);
 
 	client.login(discordToken);
-	console.timeEnd('Registro de eventos del cliente');
+	console.timeEnd('Client events registration');
 }
