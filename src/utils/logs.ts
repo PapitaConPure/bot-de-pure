@@ -41,7 +41,7 @@ const longestLogLevelName = Object.values(LogLevelNames)
 	.map((name) => name.length)
 	.reduce((a, b) => Math.max(a, b), 0);
 
-const formattedTime = () => pc.gray(`${format(new UTCDate(), '[yyyy/MM/dd HH:mm:ss.SSS]')}`);
+const formattedTime = () => pc.gray(`${format(new UTCDate(), "(yyyy-MM-dd'T'HH:mm:ss.SSSX)")}`);
 
 const logLevelPrefix = (logLevel: LogLevelKey) =>
 	LogLevelColors[logLevel](LogLevelNames[logLevel].padEnd(longestLogLevelName));
