@@ -14,7 +14,7 @@ export function getMainBooruClient() {
 			tags: {
 				storeChain: [new MemoryTagStore(), new MongooseTagStore(BooruTags)],
 				cleanOnStartup: true,
-				maxBatchingGraceWindowMs: 40,
+				maxBatchingGraceWindowMs: 60,
 				resolutionTimeoutMs: 60_000,
 			},
 		});

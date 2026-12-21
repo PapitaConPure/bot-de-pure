@@ -318,15 +318,20 @@ async function getPostTagDisplayData(
 	const actualTotalTags = processedPostTags.length;
 
 	try {
-		let thumbnailUrl: string | undefined;
-
 		debug('Obtaining additional tag information...');
 		const omittedTagsSet = omittedTags?.length ? new Set(omittedTags) : undefined;
-		const postTags = (await booru.fetchPostTags(post)).filter(
-			(t) => !omittedTagsSet?.has(t.name),
-		);
+		const postTags = await attemptManyTimes({
+			task: async () =>
+				(await booru.fetchPostTags(post)).filter((t) => !omittedTagsSet?.has(t.name)),
+			attempts: 3,
+			baseDelayMs: 2000,
+			delayScaling: DelayScaling.Exponential(2, { jitterSpace: 'ms', jitterAmount: 20 }),
+			onEachCatch: (remaining) =>
+				warn(`Failed to fetch tags for post #${post.id}. ${remaining} attempts left...`),
+		});
 
 		debug('Determining container thumbnail...');
+		let thumbnailUrl: string | undefined;
 		const aiGeneratedTagIndex = postTags.findIndex((t) => aiTags.includes(t.name));
 		if (aiGeneratedTagIndex >= 0) {
 			postTags.splice(aiGeneratedTagIndex, 1);
@@ -426,11 +431,10 @@ async function getPostTagDisplayData(
 			specialTagsContent,
 		};
 	} catch (err) {
-		error(
-			err,
-			'A problem occurred while trying to process and format Booru Post tags for a message.',
+		error(err);
+		warn(
+			'A problem occurred while trying to process and format Booru Post rich tags for a message. Trying an alternative, simpler way to format Post tags...',
 		);
-		info('Trying an alternative, simpler way to format Post tags...');
 
 		const postTags = processedPostTags;
 		const displayedTags = postTags.slice(0, maxTags);
