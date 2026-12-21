@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
+import Mongoose from 'mongoose';
 import { EnvVarError } from '@/errors/envVar';
+import Logger from '@/utils/logs';
 import { getRuntimeEnvHint } from '@/utils/runtime';
+
+const { debug, info, warn, error } = Logger('INFO', 'DB');
 
 let redacted = false;
 
@@ -35,4 +39,24 @@ export const databaseUri = {
 
 function getSecretConfig() {
 	return JSON.parse(readFileSync('/run/secrets/mongo_config', 'utf-8'));
+}
+
+Mongoose.connection.on('error', (err) => {
+	error(err);
+});
+
+Mongoose.connection.on('disconnected', (message) => {
+	warn(message);
+});
+
+export function setupMongooseAndConnect() {
+	debug('Establishing connection...');
+
+	const mongoUri: string = databaseUri.resolve();
+	databaseUri.redact();
+
+	Mongoose.set('strictQuery', false);
+	Mongoose.connect(mongoUri);
+
+	info('Connection established.');
 }
