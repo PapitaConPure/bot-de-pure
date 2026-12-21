@@ -16,7 +16,7 @@ import { auditAction, auditError } from '@/systems/others/auditor';
 import { isNSFWChannel } from '@/utils/discord';
 import { fetchGuildMembers } from '@/utils/guildratekeeper';
 import Logger from '@/utils/logs';
-import { attemptManyTimes, DelayScaling } from '@/utils/promises';
+import { attemptManyTimes, Backoff } from '@/utils/promises';
 import { getMainBooruClient } from './booruclient';
 
 const { debug, info, warn, error, fatal } = Logger('INFO', 'BooruFeed');
@@ -551,7 +551,7 @@ export class BooruFeed {
 				attempts: 3,
 				maxElapsedMs: minutesToMilliseconds(10),
 				baseDelayMs: secondsToMilliseconds(1),
-				delayScaling: DelayScaling.Exponential(2, {
+				backoff: Backoff.Exponential(2, {
 					jitterSpace: 'totalFactor',
 					jitterAmount: 0.5,
 				}),

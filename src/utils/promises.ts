@@ -15,16 +15,6 @@ export function makeTimeoutRejectionPromise(ms: number = 20_000): Promise<never>
 	);
 }
 
-interface LinearDelayScalingData {
-	step: number;
-	jitter?: DelayJitterDefinition;
-}
-
-interface ExponentialDelayScalingData {
-	factor: number;
-	jitter?: DelayJitterDefinition;
-}
-
 type JitterSpace =
 	| 'incrementFactor'
 	| 'totalFactor'
@@ -45,24 +35,32 @@ interface FullDelayJitterDefinition extends BaseDelayJitterDefinition<'full'> {}
 
 type DelayJitterDefinition = RelativeDelayJitterDefinition | FullDelayJitterDefinition;
 
-interface BaseDelayScalingDefinition<T extends string> {
+interface LinearBackoffData {
+	step: number;
+	jitter?: DelayJitterDefinition;
+}
+
+interface ExponentialBackoffData {
+	factor: number;
+	jitter?: DelayJitterDefinition;
+}
+
+interface BaseBackoffDefinition<T extends string> {
 	type: T;
 }
 
-interface LinearDelayScalingDefinition
-	extends BaseDelayScalingDefinition<'Linear'>,
-		LinearDelayScalingData {}
+interface LinearBackoffDefinition extends BaseBackoffDefinition<'Linear'>, LinearBackoffData {}
 
-interface ExponentialDelayScalingDefinition
-	extends BaseDelayScalingDefinition<'Exponential'>,
-		ExponentialDelayScalingData {}
+interface ExponentialBackoffDefinition
+	extends BaseBackoffDefinition<'Exponential'>,
+		ExponentialBackoffData {}
 
-interface CustomDelayScalingDefinition extends BaseDelayScalingDefinition<'Custom'> {
+interface CustomBackoffDefinition extends BaseBackoffDefinition<'Custom'> {
 	argument: (previousMs: number, attempt: number) => number;
 }
 
-export const DelayScaling = {
-	Linear: (step: number, jitter?: DelayJitterDefinition): LinearDelayScalingDefinition => ({
+export const Backoff = {
+	Linear: (step: number, jitter?: DelayJitterDefinition): LinearBackoffDefinition => ({
 		type: 'Linear',
 		step,
 		jitter,
@@ -71,19 +69,19 @@ export const DelayScaling = {
 	Exponential: (
 		factor: number,
 		jitter?: DelayJitterDefinition,
-	): ExponentialDelayScalingDefinition => ({
+	): ExponentialBackoffDefinition => ({
 		type: 'Exponential',
 		factor,
 		jitter,
 	}),
 
-	Custom: (argument: CustomDelayScalingDefinition['argument']): CustomDelayScalingDefinition => ({
+	Custom: (argument: CustomBackoffDefinition['argument']): CustomBackoffDefinition => ({
 		type: 'Custom',
 		argument,
 	}),
 } as const;
 
-type DelayScalingDefinition = ReturnType<ValuesOf<typeof DelayScaling>>;
+type BackoffDefinition = ReturnType<ValuesOf<typeof Backoff>>;
 
 interface attemptManyTimesOptions<TResult> {
 	task: () => Promise<TResult>;
@@ -91,7 +89,7 @@ interface attemptManyTimesOptions<TResult> {
 	maxElapsedMs?: number;
 	baseDelayMs?: number;
 	maxDelayMs?: number;
-	delayScaling?: DelayScalingDefinition;
+	backoff?: BackoffDefinition;
 	shouldRetry?: (result: TResult) => boolean;
 	onEachCatch?: (remaining: number, err: Error) => void;
 	onReattempt?: (remaining: number) => void;
@@ -107,7 +105,7 @@ export async function attemptManyTimes<TResult>(
 		maxElapsedMs = Number.MAX_VALUE,
 		baseDelayMs = 0,
 		maxDelayMs = Number.MAX_VALUE,
-		delayScaling,
+		backoff,
 		shouldRetry,
 		onEachCatch,
 		onReattempt,
@@ -150,13 +148,8 @@ export async function attemptManyTimes<TResult>(
 		async function beginReattempt(): Promise<void> {
 			onReattempt?.(remainingAttempts);
 
-			const rawDelayMs = calculateNextAttemptDelay(
-				baseDelayMs,
-				previousMs,
-				attempt,
-				delayScaling,
-			);
-			const jitteredDelayMs = calculateJitter(rawDelayMs, previousMs, delayScaling);
+			const rawDelayMs = calculateNextAttemptDelay(baseDelayMs, previousMs, attempt, backoff);
+			const jitteredDelayMs = calculateJitter(rawDelayMs, previousMs, backoff);
 			const delayMs = clamp(jitteredDelayMs, 0, Math.min(maxDelayMs, getRemainingTime()));
 
 			if (delayMs > 0) await sleep(delayMs);
@@ -180,7 +173,7 @@ function calculateNextAttemptDelay(
 	baseDelayMs: number,
 	previousMs: number,
 	attempt: number,
-	definition?: DelayScalingDefinition,
+	definition?: BackoffDefinition,
 ): number {
 	let unboundMs: number;
 	switch (definition?.type) {
@@ -204,7 +197,7 @@ function calculateNextAttemptDelay(
 function calculateJitter(
 	delayMs: number,
 	previousMs: number,
-	definition?: DelayScalingDefinition,
+	definition?: BackoffDefinition,
 ): number {
 	let jitter: DelayJitterDefinition | undefined;
 

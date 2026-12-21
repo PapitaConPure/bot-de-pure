@@ -44,7 +44,7 @@ import { type BotEmojiName, getBotEmoji, getBotEmojiResolvable } from '@/utils/e
 import { type FetchErrorResult, fetchExt } from '@/utils/fetchext';
 import Logger from '@/utils/logs';
 import { shortenText } from '@/utils/misc';
-import { attemptManyTimes, DelayScaling } from '@/utils/promises';
+import { attemptManyTimes, Backoff } from '@/utils/promises';
 import { getMainBooruClient } from './booruclient';
 import type { FeedOptions } from './boorufeed';
 import type { tagMaps } from './booruprops';
@@ -325,7 +325,7 @@ async function getPostTagDisplayData(
 				(await booru.fetchPostTags(post)).filter((t) => !omittedTagsSet?.has(t.name)),
 			attempts: 3,
 			baseDelayMs: 2000,
-			delayScaling: DelayScaling.Exponential(2, { jitterSpace: 'ms', jitterAmount: 20 }),
+			backoff: Backoff.Exponential(2, { jitterSpace: 'ms', jitterAmount: 20 }),
 			onEachCatch: (remaining) =>
 				warn(`Failed to fetch tags for post #${post.id}. ${remaining} attempts left...`),
 		});
@@ -1040,7 +1040,7 @@ async function fetchAndSavePostAttachment(
 		attempts: 3,
 		maxElapsedMs: minutesToSeconds(3),
 		baseDelayMs: 500,
-		delayScaling: DelayScaling.Exponential(2, {
+		backoff: Backoff.Exponential(2, {
 			jitterSpace: 'totalFactor',
 			jitterAmount: 0.33,
 		}),
