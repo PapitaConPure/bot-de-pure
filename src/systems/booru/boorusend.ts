@@ -28,6 +28,7 @@ import {
 	SeparatorSpacingSize,
 	TextDisplayBuilder,
 } from 'discord.js';
+import pc from 'picocolors';
 import type { ComplexCommandRequest } from 'types/commands';
 import { Command, type CommandOptionSolver } from '@/commands/commons';
 import { tenshiPeachColor } from '@/data/globalProps';
@@ -51,7 +52,7 @@ import type { tagMaps } from './booruprops';
 import { aiTags, getBaseTags, getSearchTags } from './booruprops';
 import { type BooruSourceStyle, BooruSourceStylesList } from './boorusources';
 
-const { debug, info, warn, error } = Logger('WARN', 'BooruSend');
+const { debug, info, warn, error } = Logger('INFO', 'BooruSend');
 
 export interface PostFormatData {
 	manageableBy?: string | null;
@@ -110,7 +111,7 @@ export async function formatBooruPostMessage(
 	post: Post,
 	data: Omit<FeedOptions, 'lastFetchedAt' | 'faults'> & PostFormatData = {},
 ): Promise<{ container: ContainerBuilder; attachment: AttachmentBuilder | null }> {
-	info('Se recibió una solicitud de formato de mensaje con Post de Booru');
+	info('Received a Booru Post message format request.');
 
 	const {
 		componentKey,
@@ -443,7 +444,7 @@ async function getPostTagDisplayData(
 		debug('Checking if a simple tags field should even be added...');
 		debug('displayedTagsCount =', displayedTagsCount);
 		if (displayedTagsCount > 0) {
-			debug('A punto de insertar un campo de tags');
+			debug('Inserting tags field...');
 			const generalTagsTitle = `${getBotEmoji('tagAccent')} (${displayedTagsCount}/${actualTotalTags})`;
 			const formattedTagNameList = `${formatTagNameList(displayedTags, ' ')}`.trim();
 			const generalTagsContent = shortenText(
@@ -589,13 +590,21 @@ interface GetSourceButtonAndColorOptions {
 	componentKey?: number | string;
 }
 
+interface GetSourceButtonAndColorResult {
+	sourceButton?: ButtonBuilder;
+	containerColor: number;
+}
+
 /**@description Returns a button and accent color from a source if available.*/
-function getSourceButtonAndColor(post: Post, options?: GetSourceButtonAndColorOptions) {
+function getSourceButtonAndColor(
+	post: Post,
+	options?: GetSourceButtonAndColorOptions,
+): GetSourceButtonAndColorResult {
 	const { disableLinks = false, componentKey } = options ?? {};
 
 	if (!post.source) return { containerColor: noSource.color, sourceButton: undefined };
 
-	debug('Post has sources:', post.sources);
+	debug('Post has sources:', post.sources?.join(pc.gray(', ')));
 
 	debug('Matching URL sources...');
 	const sourceUrl = post.findFirstUrlSource();
@@ -615,13 +624,13 @@ function getSourceButtonAndColor(post: Post, options?: GetSourceButtonAndColorOp
 
 	debug('Post has URL sources. Creating source link button and deriving accent color...');
 
-	let source = post.source;
+	let source = sourceUrl;
 
-	debug('Post sources string before processing:', source);
+	debug('Post source string before processing:', source);
 	sourceMappings.forEach((mapping) => {
 		source = source.replace(mapping.pattern, mapping.replacement);
 	});
-	debug('Post sources string after processing:', source);
+	debug('Post source string after processing:', source);
 
 	const sourceStyle = BooruSourceStylesList.find((s) => s.pattern.test(source)) ?? unknownSource;
 	const buttonEmoji = sourceStyle.emoji;
