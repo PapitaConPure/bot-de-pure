@@ -103,10 +103,11 @@ async function processLinkConverters(message: Message<true>, userCache: UserCach
 
 	const { content, ...restOfPayload } = convertersPayload;
 	const [contentSent, componentsSent] = await Promise.all([
-		content ? message.reply({ content }) : undefined,
-		restOfPayload.components?.length ? message.reply(restOfPayload) : undefined,
-		suppressEmbedsAsSoonAsPossible(message),
+		content ? message.reply({ content }).catch(error) : undefined,
+		restOfPayload.components?.length ? message.reply(restOfPayload).catch(error) : undefined,
 	]);
+
+	await suppressEmbedsAsSoonAsPossible(message);
 
 	const expiresAt = addHours(message.createdAt, 4);
 
