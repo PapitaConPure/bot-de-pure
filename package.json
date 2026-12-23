@@ -32,13 +32,13 @@
     "@date-fns/tz": "^1.5.0",
     "@date-fns/utc": "^2.1.1",
     "@napi-rs/canvas": "^1.2.1",
-    "@papitaconpure/booru-client": "^2.0.6",
+    "@papitaconpure/booru-client": "^2.0.8",
     "date-fns": "^4.4.0",
-    "discord.js": "^14.28.1",
+    "discord.js": "^14.29.0",
     "groq-sdk": "^1.6.0",
-    "mongoose": "^9.13.4",
+    "mongoose": "^9.13.6",
     "mongoose-int32": "^0.6.0",
-    "node-catbox": "^6.0.0",
+    "node-catbox": "^6.0.1",
     "object-sizeof": "^3.0.1",
     "picocolors": "^1.1.1",
     "sagiri": "^5.0.0"
@@ -46,7 +46,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@types/bun": "latest",
-    "globals": "^17.15.0"
+    "globals": "^17.15.1"
   },
   "private": true
 }
