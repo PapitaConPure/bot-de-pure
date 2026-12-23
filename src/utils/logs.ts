@@ -69,7 +69,12 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 	 */
 	function debug(...data: unknown[]) {
 		LOG_LEVEL <= LogLevels.DEBUG
-			&& console.log(logLevelPrefix('DEBUG'), prefix, logLevelOutput('DEBUG', ...data));
+			&& console.log(
+				formattedTime(),
+				logLevelPrefix('DEBUG'),
+				prefix,
+				logLevelOutput('DEBUG', ...data),
+			);
 	}
 
 	/**
