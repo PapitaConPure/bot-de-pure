@@ -178,6 +178,23 @@ export default function Logger(logLevel: LogLevelKey, prefix: string = '') {
 
 	/**
 	 * @description
+	 * Realiza la auditoría de un mensaje de error.
+	 * La auditoría primaria requiere un nivel de advertencias hasta "ERROR".
+	 * @param err El error que ocasionó este evento.
+	 * @param data Los datos de interés del evento.
+	 */
+	error.message = (...data: unknown[]) => {
+		LOG_LEVEL <= LogLevels.ERROR
+			&& console.error(
+				formattedTime(),
+				logLevelPrefix('ERROR'),
+				prefix,
+				logLevelOutput('ERROR', ...data),
+			);
+	}
+
+	/**
+	 * @description
 	 * Realiza la auditoría de un error fatal junto a la pila de ejecución y arroja el error.
 	 * La auditoría primaria requiere un nivel de advertencias hasta "FATAL".
 	 * El error se arrojará sin importar el nivel de auditoría.
