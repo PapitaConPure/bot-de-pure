@@ -9,7 +9,7 @@ import {
 	parsePresenceSpecialDates,
 } from './specialDates';
 
-const { warn, error } = Logger('WARN', 'Presence');
+const { debug, warn, error } = Logger('DEBUG', 'Presence');
 
 const presence = {
 	status: txtToArray(import.meta.url, './status.txt'),
@@ -41,30 +41,7 @@ export async function trySetLoadingPresence(client: Client) {
  */
 export async function modifyPresence(client: Client, steps: number = 0): Promise<void> {
 	try {
-		const now = new Date(Date.now());
-		const specialMessages = getSpecialDateMessages(presence.specialDates, now);
-
-		let status: string;
-
-		if (specialMessages?.length) {
-			const queueIndex = await getQueueItem({
-				queueId: 'presenceSpecialStatus',
-				length: specialMessages.length,
-				sort: QueueSorts.Random,
-			});
-
-			const specialMessage = specialMessages[queueIndex];
-
-			status = formatSpecialDateMessage(specialMessage, now);
-		} else {
-			const queueIndex = await getQueueItem({
-				queueId: 'presenceStatus',
-				length: presence.status.length,
-				sort: QueueSorts.Random,
-			});
-
-			status = presence.status[queueIndex];
-		}
+		const status = await getStatusMessage();
 
 		client.user?.setActivity({
 			type: ActivityType.Custom,
@@ -79,4 +56,33 @@ export async function modifyPresence(client: Client, steps: number = 0): Promise
 	const [minInterval, maxInterval] = PRESENCE_TICK_INTERVAL_RANGE;
 	const stepTime = randRange(minInterval, maxInterval);
 	setTimeout(modifyPresence, 60e3 * stepTime, client, steps + 1);
+}
+
+async function getStatusMessage(): Promise<string> {
+	const now = new Date(Date.now());
+	const specialMessages = getSpecialDateMessages(presence.specialDates, now);
+
+	if (specialMessages?.length) {
+		const queueIndex = await getQueueItem({
+			queueId: 'presenceSpecialStatus',
+			length: specialMessages.length,
+			sort: QueueSorts.Random,
+		});
+
+		const specialMessage = specialMessages[queueIndex];
+		debug(`queueIndex = ${queueIndex}`);
+		debug(`specialMessage = ${specialMessage}`);
+		if(specialMessage)
+			return formatSpecialDateMessage(specialMessage, now);
+	} else {
+		const queueIndex = await getQueueItem({
+			queueId: 'presenceStatus',
+			length: presence.status.length,
+			sort: QueueSorts.Random,
+		});
+
+		return presence.status[queueIndex];
+	}
+
+	return '';
 }
