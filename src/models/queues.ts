@@ -1,7 +1,7 @@
 import Mongoose from 'mongoose';
 import _Int32 from 'mongoose-int32';
 import Logger from '@/utils/logs';
-import { attemptManyTimes } from '@/utils/promises';
+import { type AttemptManyTimesOptions, attemptManyTimes, Backoff } from '@/utils/promises';
 import { shuffle } from '@/utils/random';
 
 const { debug, warn, error, fatal } = Logger('DEBUG', 'Queue');
@@ -145,7 +145,10 @@ export async function saveQueue(queue: QueueDocument): Promise<void> {
  * @param options Queue definition and generation options.
  * @returns The consumed queue item.
  */
-export async function getQueueItem(options: QueueOptions): Promise<QueueItem> {
+export async function getQueueItem(
+	options: QueueOptions,
+	reattemptOverrides: Omit<Partial<AttemptManyTimesOptions<QueueItem>>, 'task'> = {},
+): Promise<QueueItem> {
 	const { queueId, ...queueGenOptions } = options;
 	const queueQuery = { queueId };
 
@@ -168,6 +171,8 @@ export async function getQueueItem(options: QueueOptions): Promise<QueueItem> {
 			return item;
 		},
 		attempts: 3,
+		baseDelayMs: 1000,
+		backoff: Backoff.Exponential(2, { jitterSpace: 'totalFactor', jitterAmount: 0.5 }),
 		onEachCatch(remaining, err) {
 			if (
 				err instanceof Mongoose.Error.VersionError
@@ -183,5 +188,6 @@ export async function getQueueItem(options: QueueOptions): Promise<QueueItem> {
 			warn('Failed to get a queue item due to a fatal error.');
 			fatal(err);
 		},
+		...reattemptOverrides,
 	});
 }
