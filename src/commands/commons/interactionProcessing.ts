@@ -5,7 +5,7 @@ import {
 	type Interaction,
 	MessageFlags,
 } from 'discord.js';
-import type { AnyCommandInteraction } from 'types/commands';
+import type { ActionableMessageComponentInteraction, AnyCommandInteraction } from 'types/commands';
 import {
 	findFirstCommandExclusion,
 	generateCommandExclusionEmbed,
@@ -487,4 +487,10 @@ export async function handleHuskInteraction(interaction: Interaction): Promise<v
 	} else {
 		await interaction.respond([]);
 	}
+}
+
+export function isActionableMessageComponentInteraction(
+	interaction: Interaction,
+): interaction is ActionableMessageComponentInteraction {
+	return interaction.isMessageComponent() && !interaction.isMenuActionItem();
 }
