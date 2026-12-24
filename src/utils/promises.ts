@@ -83,7 +83,7 @@ export const Backoff = {
 
 type BackoffDefinition = ReturnType<ValuesOf<typeof Backoff>>;
 
-interface AttemptManyTimesOptions<TResult> {
+export interface AttemptManyTimesOptions<TResult> {
 	task: () => Promise<TResult>;
 	attempts: number;
 	maxElapsedMs?: number;
