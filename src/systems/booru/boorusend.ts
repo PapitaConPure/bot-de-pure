@@ -52,7 +52,7 @@ import type { tagMaps } from './booruprops';
 import { aiTags, getBaseTags, getSearchTags } from './booruprops';
 import { type BooruSourceStyle, BooruSourceStylesList } from './boorusources';
 
-const { debug, info, warn, error } = Logger('INFO', 'BooruSend');
+const { debug, info, warn, error, fatal } = Logger('WARN', 'BooruSend');
 
 export interface PostFormatData {
 	manageableBy?: string | null;
@@ -434,7 +434,7 @@ async function getPostTagDisplayData(
 	} catch (err) {
 		error(err);
 		warn(
-			'A problem occurred while trying to process and format Booru Post rich tags for a message. Trying an alternative, simpler way to format Post tags...',
+			'Failed to process and format Booru Post rich tags for a message. Trying an alternative, simpler way to format Post tags...',
 		);
 
 		const postTags = processedPostTags;
@@ -729,37 +729,38 @@ export async function notifyUsers(
 	post: Post,
 	sent: Message<true>,
 	members: Collection<Snowflake, GuildMember>,
-	feedSuscriptions: Subscription[],
+	feedSubscriptions: Subscription[],
 ) {
-	info(
-		'Se recibió una orden para notificar sobre un nuevo Post a usuarios suscriptos aplicables',
-	);
+	info('Received a request to notify applicable subscribed users about a new Booru Post.');
 
 	//No sé qué habré estado pensando cuando escribí esto, pero no pienso volver a tocarlo
 
-	if (!sent) throw new Error('Se esperaba un mensaje para el cuál notificar');
+	if (!sent) return fatal(new ReferenceError('Sent Booru Post message expected.'));
 
-	if (!sent.components) throw new Error('Se esperaba un mensaje de Feed válido');
+	if (!sent.components)
+		return fatal(new Error('Valid Post message expected. Message is missing components.'));
 
 	debug('Obtaining container and buttons row from message...');
 	const container = sent.components.find((c) => c.type === ComponentType.Container);
 	const containerButtonRow = getPostButtonsFromComponents(sent.components);
-	if (!container || !containerButtonRow) throw new Error('Se esperaba un mensaje de Feed válido');
+	if (!container || !containerButtonRow)
+		return fatal(new Error('Valid Post message expected. Message is missing a container.'));
 
 	const channel = sent.channel;
-	if (!channel) throw new Error('No se encontró un canal para el mensaje enviado');
+	if (!channel)
+		return fatal(new Error('Failed to find the channel in which the Post message was sent.'));
 
-	const matchingSuscriptions = feedSuscriptions.filter((suscription) =>
-		suscription.followedTags.some((tag) => post.tags.includes(tag)),
+	const matchingSubscriptions = feedSubscriptions.filter((subscription) =>
+		subscription.followedTags.some((tag) => post.tags.includes(tag)),
 	);
-	if (!matchingSuscriptions.length) {
-		info('No se encontraron suscripciones aplicables para el Post procesado');
+	if (!matchingSubscriptions.length) {
+		info('No matching subscriptions were found for the processed Post.');
 		return [];
 	}
 
-	info('Se encontraron suscripciones aplicables, intentando enviar notificaciones...');
+	info('Found matching subscriptions for Post. Trying to send notifications...');
 	return Promise.all(
-		matchingSuscriptions.map(async ({ userId, followedTags }) => {
+		matchingSubscriptions.map(async ({ userId, followedTags }) => {
 			const member = members.get(userId);
 			if (!channel || !member) return Promise.resolve(null);
 
@@ -881,7 +882,7 @@ export async function searchAndReplyWithPost(
 	args: CommandOptionSolver,
 	options: CommandSearchOptions = {},
 ) {
-	info('Se recibió una solicitud de respuesta con Posts resultados de búsqueda de Booru');
+	info('Received a request to reply with Posts from a Booru search.');
 
 	const {
 		cmdtag: commandTag = null,
@@ -895,7 +896,7 @@ export async function searchAndReplyWithPost(
 	const poolSize = args.flagExprIf('bomba', (x) => clampPoolSize(x ? +x : 1), 1);
 	const words = (args.getString('etiquetas', true) ?? '').split(/\s+/);
 
-	debug('Verificando que la solicitud haya sido aprobada por el Vaticano');
+	debug('Making sure the request was approved by the Vatican...');
 	if (isUnholy(request, [commandTag ?? '', ...words])) {
 		const rakki = await import('@/commands/instances/rakkidei');
 		const rakkiCommand = (
@@ -904,10 +905,10 @@ export async function searchAndReplyWithPost(
 		return rakkiCommand.execute(request);
 	}
 
-	debug('Comunicando retraso de respuesta a interacción...');
+	debug('Deferring reply...');
 	await request.deferReply();
 
-	debug('Se están por obtener tags de búsqueda a partir de la consulta del usuario');
+	debug('Obtaining search tags from user input...');
 	const baseTags = getBaseTags('gelbooru', isNSFW);
 	const searchTags = [commandTag ?? '', baseTags].join(' ').trim();
 	const userTags = getSearchTags(words, 'gelbooru', commandTag || 'general');
@@ -925,7 +926,7 @@ export async function searchAndReplyWithPost(
 	const author = request.user;
 
 	try {
-		info('Buscando Posts...');
+		info('Searching Booru for Posts...');
 		const booru = getMainBooruClient();
 		if (!booru)
 			return request.editReply({
@@ -942,12 +943,12 @@ export async function searchAndReplyWithPost(
 			return request.editReply(replyOptions) as Promise<Message<true>>;
 		}
 
-		debug('Se obtuvieron resultados de búsqueda válidos');
+		debug('Obtained valid search results.');
 
 		debug('posts =');
 		debug.dir(posts);
 
-		info('Preparando mensaje(s) de respuesta de búsqueda...');
+		info('Preparing Post messages for search request...');
 		const postMessages = await Promise.all(
 			posts.map((post, i) =>
 				formatBooruPostMessage(booru, post, {
@@ -960,7 +961,7 @@ export async function searchAndReplyWithPost(
 			),
 		);
 
-		info('Enviando mensaje(s) de respuesta de búsqueda...');
+		info('Replying to Booru search request with obtained Post messages...');
 		const firstPostMessage = postMessages.shift() as {
 			container: ContainerBuilder;
 			attachment: AttachmentBuilder;
@@ -979,14 +980,13 @@ export async function searchAndReplyWithPost(
 				}),
 			),
 		).catch((err) => {
-			error(
-				err,
-				'Ocurrió un problema al intentar enviar los resultados de búsqueda de Booru',
-			);
+			error.message('Failed to reply to Booru search request with Posts.');
+			error(err);
 			return [] as Message<true>[];
 		});
 	} catch (err) {
-		error(err, 'Ocurrió un problema al procesar una petición de búsqueda de Booru');
+		error.message('Failed to process Booru search request.');
+		error(err);
 		const errorEmbed = new EmbedBuilder().setColor(Colors.Red).addFields({
 			name: 'Ocurrió un error al realizar una petición',
 			value: [
