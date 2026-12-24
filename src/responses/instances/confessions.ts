@@ -1,7 +1,6 @@
 import { hoursToMinutes } from 'date-fns';
 import {
 	type AnyThreadChannel,
-	type APISectionComponent,
 	AttachmentBuilder,
 	ButtonBuilder,
 	ButtonStyle,
@@ -952,24 +951,24 @@ function remakeContainerBuilderWithoutActions(
 				if (component.accessory.type === ComponentType.Button) {
 					builder.addTextDisplayComponents(
 						component.components.map(
-							(textDisplay) => new TextDisplayBuilder(textDisplay),
+							(textDisplay) => new TextDisplayBuilder(textDisplay.data),
 						),
 					);
 				} else {
 					builder.addSectionComponents(
-						new SectionBuilder(component as APISectionComponent),
+						new SectionBuilder(component.data),
 					);
 				}
 				break;
 			}
 
 			case ComponentType.MediaGallery: {
-				builder.addMediaGalleryComponents(new MediaGalleryBuilder(component));
+				builder.addMediaGalleryComponents(new MediaGalleryBuilder(component.data));
 				break;
 			}
 
 			case ComponentType.File: {
-				builder.addFileComponents(new FileBuilder(component));
+				builder.addFileComponents(new FileBuilder(component.data));
 				break;
 			}
 		}
