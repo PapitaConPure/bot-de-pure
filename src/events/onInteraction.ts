@@ -8,29 +8,30 @@ import {
 	handleComponent,
 	handleSlashCommand,
 	handleUnknownInteraction,
+	isActionableMessageComponentInteraction,
 } from '@/commands/commons';
 import { auditRequest } from '@/systems/others/auditor';
 import { countGlobalStat } from '@/systems/others/statsCount';
 import { channelIsBlocked, isUsageBanned } from '@/utils/discord';
 import Logger from '@/utils/logs';
 
-const { debug } = Logger('DEBUG', 'Interaction');
+const { debug, error } = Logger('DEBUG', 'Interaction');
 
 export async function onInteraction(interaction: Interaction): Promise<void> {
-	if (interaction.isMessageComponent() || interaction.isModalSubmit()) {
+	if (isActionableMessageComponentInteraction(interaction) || interaction.isModalSubmit()) {
 		if (await isUsageBanned(interaction.user))
-			return handleBlockedInteraction(interaction).catch(console.error);
+			return handleBlockedInteraction(interaction).catch(error);
 
 		return handleComponent(interaction);
 	}
 
 	if (!interaction.inCachedGuild())
-		return handleBlockedInteraction(interaction).catch(console.error);
+		return handleBlockedInteraction(interaction).catch(error);
 
 	const { channel, user } = interaction;
 
 	if (channelIsBlocked(channel) || (await isUsageBanned(user)))
-		return handleBlockedInteraction(interaction).catch(console.error);
+		return handleBlockedInteraction(interaction).catch(error);
 
 	if (interaction.isAutocomplete()) return handleAutocompleteInteraction(interaction);
 
@@ -42,7 +43,7 @@ export async function onInteraction(interaction: Interaction): Promise<void> {
 
 	if (commandResult == null) {
 		debug(`Interaction of type «${interaction.type}» is not yet supported.`);
-		return handleUnknownInteraction(interaction);
+		return handleUnknownInteraction(interaction).catch(error);
 	}
 
 	switch (commandResult) {
