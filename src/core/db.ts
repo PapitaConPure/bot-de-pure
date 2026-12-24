@@ -42,11 +42,14 @@ function getSecretConfig() {
 }
 
 Mongoose.connection.on('error', (err) => {
+	const message = err?.message || err || 'No details were provided.';
+	warn(`Database connection failed! ${message}`);
 	error(err);
 });
 
 Mongoose.connection.on('disconnected', (message) => {
-	warn(message);
+	const reason = message || 'No specific reason provided. Is the bot connected to the Internet?';
+	warn(`Database connection lost! ${reason}`);
 });
 
 export function setupMongooseAndConnect() {
