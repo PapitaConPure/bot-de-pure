@@ -1,7 +1,10 @@
 import Mongoose from 'mongoose';
 import _Int32 from 'mongoose-int32';
+import Logger from '@/utils/logs';
 import { attemptManyTimes } from '@/utils/promises';
 import { shuffle } from '@/utils/random';
+
+const { debug, warn, error, fatal } = Logger('DEBUG', 'Queue');
 
 const Int32 = _Int32.loadType(Mongoose);
 const TypeSafeInt32 = Int32 as unknown as typeof Number;
@@ -150,6 +153,8 @@ export async function getQueueItem(options: QueueOptions): Promise<QueueItem> {
 		task: async () => {
 			const queue = (await QueueModel.findOne(queueQuery)) || createQueue(options);
 
+			debug(`queue content = ${queue.content}`);
+
 			const result = queue.tryGetNext();
 
 			let item: QueueItem;
@@ -163,10 +168,20 @@ export async function getQueueItem(options: QueueOptions): Promise<QueueItem> {
 			return item;
 		},
 		attempts: 3,
-		onEachCatch(_remaining, err) {
-			if (err instanceof Mongoose.Error.VersionError) return;
-			if (err instanceof Mongoose.mongo.MongoServerError && err.code === 11000) return;
-			throw err;
+		onEachCatch(remaining, err) {
+			if (
+				err instanceof Mongoose.Error.VersionError
+				|| (err instanceof Mongoose.mongo.MongoServerError && err.code === 11000)
+			) {
+				warn(
+					`Failed to get a queue item due to an error. ${remaining} attempts remaining...`,
+				);
+				error(err);
+				return;
+			}
+
+			warn('Failed to get a queue item due to a fatal error.');
+			fatal(err);
 		},
 	});
 }
