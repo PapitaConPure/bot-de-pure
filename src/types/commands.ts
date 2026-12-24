@@ -111,6 +111,10 @@ export type AnyRequest<Cached extends CacheType = CacheType> =
 	| ComplexCommandRequest
 	| ComponentInteraction<Cached>;
 
+export type ActionableMessageComponentInteraction<Cached extends CacheType = CacheType> =
+	| AnySelectMenuInteraction<Cached>
+	| ButtonInteraction<Cached>;
+
 export type AnyCommandInteraction<Cached extends CacheType = CacheType> =
 	| ButtonInteraction<Cached>
 	| AnySelectMenuInteraction<Cached>
