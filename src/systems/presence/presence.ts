@@ -1,9 +1,12 @@
+import { secondsToMilliseconds } from 'date-fns';
 import { ActivityType, type Client } from 'discord.js';
 import { getQueueItem, QueueSorts } from '@/models/queues';
 import { txtToArray } from '@/utils/io';
 import Logger from '@/utils/logs';
+import { Backoff } from '@/utils/promises';
 import { randRange } from '@/utils/random';
 import {
+	type AtLeastOnePresenceMessage,
 	formatSpecialDateMessage,
 	getSpecialDateMessages,
 	parsePresenceSpecialDates,
@@ -39,7 +42,7 @@ export async function trySetLoadingPresence(client: Client) {
  *
  * @copyright Imagine Breaker#6299 (`imbreaker.`) & Sassafras#3331 (`sassafras_doya`)
  */
-export async function modifyPresence(client: Client, steps: number = 0): Promise<void> {
+export async function modifyPresence(client: Client): Promise<void> {
 	try {
 		const status = await getStatusMessage();
 
@@ -55,34 +58,45 @@ export async function modifyPresence(client: Client, steps: number = 0): Promise
 	//Schedule next activity update
 	const [minInterval, maxInterval] = PRESENCE_TICK_INTERVAL_RANGE;
 	const stepTime = randRange(minInterval, maxInterval);
-	setTimeout(modifyPresence, 60e3 * stepTime, client, steps + 1);
+	setTimeout(modifyPresence, 60e3 * stepTime, client);
 }
 
 async function getStatusMessage(): Promise<string> {
-	const now = new Date(Date.now());
+	const now = new Date();
 	const specialMessages = getSpecialDateMessages(presence.specialDates, now);
 
-	if (specialMessages?.length) {
-		const queueIndex = await getQueueItem({
+	if (specialMessages?.length) return getSpecialStatusMessage(specialMessages, now);
+
+	const queueIndex = await getQueueItem({
+		queueId: 'presenceStatus',
+		length: presence.status.length,
+		sort: QueueSorts.Random,
+	});
+
+	return presence.status[queueIndex];
+}
+
+async function getSpecialStatusMessage(
+	specialMessages: AtLeastOnePresenceMessage,
+	now: Date,
+): Promise<string> {
+	const queueIndex = await getQueueItem(
+		{
 			queueId: 'presenceSpecialStatus',
 			length: specialMessages.length,
 			sort: QueueSorts.Random,
-		});
+		},
+		{
+			attempts: 5,
+			baseDelayMs: secondsToMilliseconds(2),
+			maxDelayMs: secondsToMilliseconds(10),
+			backoff: Backoff.Exponential(2),
+			getFallback: () => 0,
+		},
+	);
 
-		const specialMessage = specialMessages[queueIndex];
-		debug(`queueIndex = ${queueIndex}`);
-		debug(`specialMessage = ${specialMessage}`);
-		if(specialMessage)
-			return formatSpecialDateMessage(specialMessage, now);
-	} else {
-		const queueIndex = await getQueueItem({
-			queueId: 'presenceStatus',
-			length: presence.status.length,
-			sort: QueueSorts.Random,
-		});
-
-		return presence.status[queueIndex];
-	}
-
-	return '';
+	const specialMessage = specialMessages[queueIndex];
+	debug(`queueIndex = ${queueIndex}`);
+	debug(`specialMessage = ${specialMessage}`);
+	return formatSpecialDateMessage(specialMessage, now);
 }
