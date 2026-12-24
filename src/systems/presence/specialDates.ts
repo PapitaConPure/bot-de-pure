@@ -5,7 +5,7 @@ import Logger from '@/utils/logs';
 
 const { fatal } = Logger('WARN', 'PresenceSpecialDate');
 
-type AtLeastOneMessage = [string, ...string[]];
+export type AtLeastOnePresenceMessage = [string, ...string[]];
 export type PresenceRecurringSpecialDateKey = `${string}-${string}`;
 export type PresenceYearSpecificSpecialDateKey = `${string}-${string}-${string}`;
 export type PresenceSpecialDateKey =
@@ -13,7 +13,7 @@ export type PresenceSpecialDateKey =
 	| PresenceYearSpecificSpecialDateKey;
 export interface PresenceSpecialDate {
 	date: PresenceSpecialDateKey;
-	messages: AtLeastOneMessage;
+	messages: AtLeastOnePresenceMessage;
 }
 
 const dateRegex = /^#\s*(?:(\d{4})-)?(\d{2})-(\d{2})$/;
@@ -115,7 +115,7 @@ export function formatSpecialDateMessage(message: string, today: Date): string {
 export function getSpecialDateMessages(
 	specialDates: PresenceSpecialDate[],
 	today: Date,
-): AtLeastOneMessage | undefined {
+): AtLeastOnePresenceMessage | undefined {
 	const yearKey = `${today.getUTCFullYear()}`;
 	const monthKey = `${today.getUTCMonth() + 1}`.padStart(2, '0');
 	const dayKey = `${today.getUTCDate()}`.padStart(2, '0');
@@ -129,5 +129,5 @@ export function getSpecialDateMessages(
 
 	if (!entries) return;
 
-	return entries.flatMap((entry) => entry.messages) as AtLeastOneMessage;
+	return entries.flatMap((entry) => entry.messages) as AtLeastOnePresenceMessage;
 }
