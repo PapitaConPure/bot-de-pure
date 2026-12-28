@@ -4,7 +4,7 @@ import Logger from '@/utils/logs';
 import { type AttemptManyTimesOptions, attemptManyTimes, Backoff } from '@/utils/promises';
 import { shuffle } from '@/utils/random';
 
-const { debug, warn, error, fatal } = Logger('DEBUG', 'Queue');
+const { debug, warn, error, fatal } = Logger('WARN', 'Queue');
 
 const Int32 = _Int32.loadType(Mongoose);
 const TypeSafeInt32 = Int32 as unknown as typeof Number;

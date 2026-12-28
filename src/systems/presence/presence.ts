@@ -12,7 +12,7 @@ import {
 	parsePresenceSpecialDates,
 } from './specialDates';
 
-const { debug, warn, error } = Logger('DEBUG', 'Presence');
+const { debug, info, warn, error } = Logger('INFO', 'Presence');
 
 const presence = {
 	status: txtToArray(import.meta.url, './status.txt'),
@@ -51,6 +51,8 @@ export async function modifyPresence(client: Client): Promise<void> {
 			name: 'customstatus',
 			state: `🥔 ${status}`,
 		});
+
+		info(`Status changed to: ${status}`);
 	} catch (err) {
 		error(err);
 	}
@@ -67,11 +69,19 @@ async function getStatusMessage(): Promise<string> {
 
 	if (specialMessages?.length) return getSpecialStatusMessage(specialMessages, now);
 
-	const queueIndex = await getQueueItem({
-		queueId: 'presenceStatus',
-		length: presence.status.length,
-		sort: QueueSorts.Random,
-	});
+	const queueIndex = await getQueueItem(
+		{
+			queueId: 'presenceStatus',
+			length: presence.status.length,
+			sort: QueueSorts.Random,
+		},
+		{
+			attempts: 5,
+			baseDelayMs: secondsToMilliseconds(2),
+			maxDelayMs: secondsToMilliseconds(10),
+			backoff: Backoff.Exponential(2),
+		},
+	);
 
 	return presence.status[queueIndex];
 }
@@ -91,7 +101,6 @@ async function getSpecialStatusMessage(
 			baseDelayMs: secondsToMilliseconds(2),
 			maxDelayMs: secondsToMilliseconds(10),
 			backoff: Backoff.Exponential(2),
-			getFallback: () => 0,
 		},
 	);
 
